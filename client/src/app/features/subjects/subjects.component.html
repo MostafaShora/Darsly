@@ -1,13 +1,13 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header class="border-b border-[#e4ece6] bg-white">
     <div
-      class="mx-auto flex min-h-[72px] max-w-[1460px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 xl:px-10"
+      class="workspace-page-header mx-auto min-h-[72px] max-w-[1460px] px-4 py-3 sm:px-7 xl:px-10"
     >
-      <div>
+      <div class="workspace-page-title">
         <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
         <h1 class="text-base font-black">{{ isDetailView() ? 'ملف المادة' : 'إدارة المواد' }}</h1>
       </div>
-      <nav class="flex flex-wrap items-center gap-2 text-xs font-bold" aria-label="التنقل بين الأقسام">
+      <nav class="workspace-section-nav" aria-label="التنقل بين الأقسام">
         <a routerLink="/dashboard" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">لوحة التحكم</a>
         <a routerLink="/subjects" aria-current="page" class="min-h-10 rounded-xl bg-[#edf8f1] px-3 py-3 text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">المواد</a>
         <a routerLink="/groups" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">المجموعات</a>
@@ -73,7 +73,7 @@
             }
           </div>
         } @else {
-          <div class="mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+          <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
             <table class="w-full min-w-[560px] text-right text-xs">
               <caption class="sr-only">المواد في مساحة العمل الحالية</caption>
               <thead class="bg-[#f8faf8] text-[#526b5f]">

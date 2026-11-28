@@ -44,6 +44,7 @@ export class CustomSelectComponent implements ControlValueAccessor {
   @Output() readonly valueChange = new EventEmitter<string>();
 
   @ViewChild('triggerElement') private triggerElement?: ElementRef<HTMLButtonElement>;
+  @ViewChild('listboxElement') private listboxElement?: ElementRef<HTMLDivElement>;
 
   readonly isOpen = signal(false);
   readonly activeIndex = signal(-1);
@@ -161,6 +162,7 @@ export class CustomSelectComponent implements ControlValueAccessor {
     if (this.isDisabled) return;
     this.updatePanelPosition();
     this.isOpen.set(true);
+    this.showListbox();
 
     const selectedIndex = this.findOptionIndex(this.currentValue());
     this.activeIndex.set(
@@ -282,25 +284,44 @@ export class CustomSelectComponent implements ControlValueAccessor {
     const rect = this.triggerElement?.nativeElement.getBoundingClientRect();
     if (!rect) return;
 
-    const viewportWidth = window.innerWidth;
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
     const viewportHeight = window.innerHeight;
+    const viewportPadding = 8;
+    const gap = 4;
     const width = Math.min(rect.width, Math.max(0, viewportWidth - 16));
     const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
-    const below = Math.max(0, viewportHeight - rect.bottom - 8);
-    const above = Math.max(0, rect.top - 8);
+    const below = Math.max(0, viewportHeight - rect.bottom - viewportPadding - gap);
+    const above = Math.max(0, rect.top - viewportPadding - gap);
     const openAbove = below < 160 && above > below;
     const availableHeight = openAbove ? above : below;
-    const maxHeight = Math.max(80, Math.min(240, availableHeight));
-    const top = openAbove
-      ? Math.max(8, rect.top - maxHeight - 4)
-      : Math.min(rect.bottom + 4, viewportHeight - maxHeight - 8);
+    const maxHeight = Math.min(240, availableHeight);
+    const top = openAbove ? rect.top - maxHeight - gap : rect.bottom + gap;
 
     this.panelPosition.set({ top, left, width, maxHeight });
+  }
+
+  private showListbox(): void {
+    const listbox = this.listboxElement?.nativeElement;
+    if (
+      listbox &&
+      typeof listbox.showPopover === 'function' &&
+      !listbox.matches(':popover-open')
+    ) {
+      listbox.showPopover();
+    }
   }
 
   private closeMenu(restoreFocus = false): void {
     this.isOpen.set(false);
     this.activeIndex.set(-1);
+    const listbox = this.listboxElement?.nativeElement;
+    if (
+      listbox &&
+      typeof listbox.hidePopover === 'function' &&
+      listbox.matches(':popover-open')
+    ) {
+      listbox.hidePopover();
+    }
     if (restoreFocus) this.triggerElement?.nativeElement.focus();
   }
 }

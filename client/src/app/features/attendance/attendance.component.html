@@ -1,11 +1,11 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header class="border-b border-[#e4ece6] bg-white">
-    <div class="mx-auto flex min-h-[72px] max-w-[1460px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 xl:px-10">
-      <div>
+    <div class="workspace-page-header mx-auto min-h-[72px] max-w-[1460px] px-4 py-3 sm:px-7 xl:px-10">
+      <div class="workspace-page-title">
         <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
         <h1 class="text-base font-black">{{ mode() === 'student' ? 'سجل حضور الطالب' : mode() === 'session' ? 'حضور الجلسة' : 'إدارة الحضور' }}</h1>
       </div>
-      <nav class="flex flex-wrap items-center gap-2 text-xs font-bold" aria-label="التنقل بين الأقسام">
+      <nav class="workspace-section-nav" aria-label="التنقل بين الأقسام">
         <a routerLink="/dashboard" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">لوحة التحكم</a>
         <a routerLink="/sessions" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">الجلسات</a>
         <a routerLink="/attendance" aria-current="page" class="min-h-10 rounded-xl bg-[#edf8f1] px-3 py-3 text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">الحضور</a>
@@ -67,7 +67,7 @@
             <a routerLink="/sessions" class="mt-4 inline-flex min-h-10 items-center rounded-xl border border-[#cfe4d5] px-4 text-xs font-extrabold text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">عرض الجلسات</a>
           </div>
         } @else if (sessionRows().length > 0) {
-          <div class="mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+          <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
             <table class="w-full min-w-[700px] text-right text-xs">
               <caption class="sr-only">جلسات مساحة العمل الحالية لإدارة الحضور</caption>
               <thead class="bg-[#f8faf8] text-[#526b5f]">
@@ -222,7 +222,7 @@
             } @else if (attendanceRows().length === 0) {
               <div class="mt-4 rounded-xl border border-dashed border-[#dce8df] bg-[#fafcfb] px-5 py-10 text-center text-xs text-[#71847a]">لا توجد سجلات حضور مطابقة.</div>
             } @else {
-              <div class="mt-4 overflow-x-auto rounded-xl border border-[#e4ece6]">
+              <div class="rtl-table-scroll mt-4 overflow-x-auto rounded-xl border border-[#e4ece6]">
                 <table class="w-full min-w-[760px] text-right text-xs">
                   <caption class="sr-only">سجلات حضور الجلسة</caption>
                   <thead class="bg-[#f8faf8] text-[#526b5f]">
@@ -350,7 +350,7 @@
           } @else if (studentAttendanceRows().length === 0) {
             <div class="mt-5 rounded-xl border border-dashed border-[#dce8df] bg-[#fafcfb] px-5 py-10 text-center text-xs text-[#71847a]">لا توجد سجلات حضور مطابقة لهذا الطالب.</div>
           } @else {
-            <div class="mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+            <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
               <table class="w-full min-w-[760px] text-right text-xs">
                 <caption class="sr-only">سجل حضور الطالب حسب وقت تسجيل الحضور</caption>
                 <thead class="bg-[#f8faf8] text-[#526b5f]">

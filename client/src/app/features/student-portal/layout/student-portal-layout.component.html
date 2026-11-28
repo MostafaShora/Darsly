@@ -12,7 +12,7 @@
     <aside
       id="student-portal-sidebar"
       aria-label="قائمة بوابة الطالب"
-      class="fixed inset-y-0 end-0 z-50 flex h-dvh w-[min(86vw,292px)] flex-col border-s border-[#e5ece7] bg-white px-5 py-5 transition-transform duration-300 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:w-[260px] lg:translate-x-0 lg:visible"
+      class="scrollbar-hidden fixed inset-y-0 end-0 z-50 flex h-dvh w-[min(86vw,292px)] flex-col overflow-y-auto overscroll-contain border-s border-[#e5ece7] bg-white px-5 py-5 transition-transform duration-300 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:w-[260px] lg:translate-x-0 lg:visible"
       [class.translate-x-0]="isMobileNavigationOpen()"
       [class.translate-x-full]="!isMobileNavigationOpen()"
       [class.visible]="isMobileNavigationOpen()"

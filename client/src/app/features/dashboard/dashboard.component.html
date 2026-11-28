@@ -11,8 +11,9 @@
   <div class="mx-auto min-h-screen max-w-[1680px] lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
     <aside
       id="dashboard-sidebar"
+      #dashboardSidebar
       aria-label="قائمة لوحة التحكم"
-      class="fixed inset-y-0 end-0 z-50 flex h-dvh w-[min(86vw,292px)] flex-col border-s border-[#e5ece7] bg-white px-5 py-5 shadow-2xl shadow-[#173b32]/10 transition-transform duration-300 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:w-[260px] lg:translate-x-0 lg:visible lg:shadow-none"
+      class="scrollbar-hidden fixed inset-y-0 end-0 z-50 flex h-dvh w-[min(86vw,292px)] flex-col overflow-y-auto overscroll-contain border-s border-[#e5ece7] bg-white px-5 py-5 shadow-2xl shadow-[#173b32]/10 transition-transform duration-300 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-20 lg:h-screen lg:w-[260px] lg:translate-x-0 lg:visible lg:shadow-none"
       [class.translate-x-0]="isMobileNavigationOpen()"
       [class.translate-x-full]="!isMobileNavigationOpen()"
       [class.visible]="isMobileNavigationOpen()"
@@ -96,6 +97,7 @@
       >
         <div class="flex min-w-0 items-center gap-3">
           <button
+            #mobileNavigationTrigger
             class="grid size-10 shrink-0 place-items-center rounded-xl border border-[#e2ebe4] bg-white text-[#526b5f] transition-colors hover:border-[#cce5d5] hover:bg-[#f4faf6] hover:text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 lg:hidden"
             type="button"
             aria-controls="dashboard-sidebar"
@@ -169,8 +171,7 @@
               <span class="text-[#07815c]">{{ teacherName() }}</span>
             </h2>
             <p class="mt-2 max-w-xl text-xs leading-7 text-[#5f7469] sm:text-sm">
-              ابدأ يومك بنظرة سريعة على أقسام منصتك التعليمية. ستظهر ملخصاتك عند توفر تكامل
-              البيانات.
+              ابدأ يومك بنظرة سريعة على أقسام منصتك التعليمية ومؤشراتها.
             </p>
           </div>
           <div
@@ -244,8 +245,8 @@
               </a>
             </div>
           } @else if (dashboardLoading()) {
-            <div class="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="جارٍ تحميل الملخص">
-              @for (_ of [1, 2, 3, 4]; track $index) {
+            <div class="grid grid-cols-2 gap-3 xl:grid-cols-5" aria-label="جارٍ تحميل الملخص">
+              @for (_ of [1, 2, 3, 4, 5]; track $index) {
                 <div class="h-32 animate-pulse rounded-2xl border border-[#e4ece6] bg-[#edf3ef]"></div>
               }
             </div>
@@ -254,7 +255,7 @@
               {{ dashboardError() }}
             </div>
           } @else {
-          <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <div class="grid grid-cols-2 gap-3 xl:grid-cols-5">
             @for (metric of metricCards; track metric.id) {
               <article
                 class="min-w-0 rounded-2xl border border-[#e4ece6] bg-white p-4 shadow-sm shadow-[#173b32]/[0.02] transition-colors hover:border-[#cfe4d5] sm:p-5"
@@ -279,8 +280,20 @@
                 } @else if (metric.id === 'sessions') {
                   <p class="mt-2 text-xl font-black text-[#173b32]">{{ summary()?.sessions?.scheduled ?? 0 }}</p>
                   <p class="mt-1 text-[10px] text-[#71847a]">حصة مجدولة</p>
+                } @else if (metric.id === 'attendance') {
+                  @let attendance = summary()?.attendance;
+                  <p class="mt-2 min-w-0 break-words text-lg font-black text-[#173b32]" dir="ltr">
+                    {{ formatAttendanceRate(attendance?.attendanceRate) }}
+                  </p>
+                  <p class="mt-1 break-words text-[10px] text-[#71847a]">
+                    @if (attendance && attendance.denominator > 0) {
+                      {{ attendance.attended }} من {{ attendance.denominator }} سجل
+                    } @else {
+                      لا توجد سجلات محتسبة
+                    }
+                  </p>
                 } @else {
-                  <p class="mt-2 text-lg font-black text-[#173b32]" dir="ltr">{{ formatMoney(summary()?.finance?.currentOutstanding) }} ج.م</p>
+                  <p class="mt-2 min-w-0 break-words text-lg font-black text-[#173b32]" dir="ltr">{{ formatMoney(summary()?.finance?.currentOutstanding) }} ج.م</p>
                   <p class="mt-1 text-[10px] text-[#71847a]">رصيد مستحق حاليًا</p>
                 }
               </article>

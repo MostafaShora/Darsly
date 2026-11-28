@@ -4827,6 +4827,39 @@ describe('CustomSelectComponent', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the menu within available viewport space above and below its trigger', () => {
+    vi.stubGlobal('innerWidth', 320);
+    vi.stubGlobal('innerHeight', 100);
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(304);
+
+    const fixture = TestBed.createComponent(CustomSelectTestHost);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('#test-select') as HTMLButtonElement;
+    vi.spyOn(trigger, 'getBoundingClientRect')
+      .mockReturnValueOnce(new DOMRect(16, 20, 280, 30))
+      .mockReturnValueOnce(new DOMRect(-20, 520, 400, 44));
+    const select = fixture.componentInstance.select;
+
+    select.openMenu();
+    expect(select.panelPosition()).toEqual({ top: 54, left: 16, width: 280, maxHeight: 38 });
+    expect(select.panelPosition().top + select.panelPosition().maxHeight).toBeLessThanOrEqual(
+      window.innerHeight - 8,
+    );
+
+    select.toggleMenu();
+    vi.stubGlobal('innerHeight', 568);
+    select.openMenu();
+    expect(select.panelPosition()).toEqual({ top: 276, left: 8, width: 288, maxHeight: 240 });
+    expect(select.panelPosition().left + select.panelPosition().width).toBeLessThanOrEqual(296);
+    expect(select.panelPosition().top).toBeGreaterThanOrEqual(8);
+    expect(select.panelPosition().top + select.panelPosition().maxHeight).toBeLessThanOrEqual(
+      window.innerHeight - 8,
+    );
+    select.toggleMenu();
   });
 
   it('reflects initial and patched form values, including options loaded later', () => {

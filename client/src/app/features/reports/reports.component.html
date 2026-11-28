@@ -1,19 +1,25 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header
-    class="sticky top-0 z-30 flex min-h-[72px] items-center justify-between border-b border-[#e4ece6] bg-white px-4 sm:px-7"
+    class="workspace-page-header sticky top-0 z-30 min-h-[72px] border-b border-[#e4ece6] bg-white px-4 py-3 sm:px-7"
   >
-    <div>
+    <div class="workspace-page-title">
       <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
       <h1 class="text-base font-black">التقارير</h1>
     </div>
     <nav
-      class="flex flex-wrap items-center gap-2 text-xs font-bold"
+      class="workspace-section-nav"
       aria-label="التنقل بين الأقسام"
     >
       <a
         routerLink="/dashboard"
         class="min-h-10 rounded-xl border border-[#dce8df] px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
         >لوحة التحكم</a
+      >
+      <a
+        routerLink="/reports"
+        aria-current="page"
+        class="min-h-10 rounded-xl border border-[#dce8df] px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
+        >التقارير</a
       >
       <a
         routerLink="/students"
@@ -124,7 +130,7 @@
         </button>
       </form>
 
-      <div class="mt-5 flex gap-2">
+      <div class="mt-5 flex flex-wrap gap-2">
         <button
           type="button"
           class="min-h-10 rounded-xl border border-[#dce8df] px-4 text-xs font-extrabold"
@@ -238,7 +244,7 @@
         </section>
       }
 
-      <section class="mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
+      <section class="rtl-table-scroll mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
         @if (attendanceLoading()) {
           <div class="grid min-h-48 place-items-center text-xs" aria-live="polite" aria-busy="true">جارٍ تحميل سجلات الحضور...</div>
         } @else if (attendanceError()) {
@@ -334,7 +340,7 @@
         }
       }
 
-      <section class="mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
+      <section class="rtl-table-scroll mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
         <h2 class="px-4 pt-4 text-sm font-black">المدفوعات</h2>
         @if (payments().loading) {
           <div class="grid min-h-28 place-items-center text-xs" aria-live="polite" aria-busy="true">جارٍ تحميل المدفوعات...</div>
@@ -393,7 +399,7 @@
         }
       </section>
 
-      <section class="mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
+      <section class="rtl-table-scroll mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
         <h2 class="px-4 pt-4 text-sm font-black">الفواتير</h2>
         @if (invoices().loading) {
           <div class="grid min-h-28 place-items-center text-xs" aria-live="polite" aria-busy="true">جارٍ تحميل الفواتير...</div>
@@ -454,7 +460,7 @@
         }
       </section>
 
-      <section class="mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
+      <section class="rtl-table-scroll mt-5 overflow-x-auto rounded-2xl border border-[#e4ece6] bg-white">
         <h2 class="px-4 pt-4 text-sm font-black">تخصيصات المدفوعات</h2>
         @if (allocations().loading) {
           <div class="grid min-h-28 place-items-center text-xs" aria-live="polite" aria-busy="true">جارٍ تحميل التخصيصات...</div>

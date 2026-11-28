@@ -1,9 +1,9 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header class="border-b border-[#e4ece6] bg-white">
     <div
-      class="mx-auto flex min-h-[72px] max-w-[1460px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 xl:px-10"
+      class="workspace-page-header mx-auto min-h-[72px] max-w-[1460px] px-4 py-3 sm:px-7 xl:px-10"
     >
-      <div>
+      <div class="workspace-page-title">
         <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
         <h1 class="text-base font-black">
           {{
@@ -12,13 +12,19 @@
         </h1>
       </div>
       <nav
-        class="flex flex-wrap items-center gap-2 text-xs font-bold"
+        class="workspace-section-nav"
         aria-label="التنقل بين الأقسام"
       >
         <a
           routerLink="/finance"
           class="min-h-10 rounded-xl px-3 py-3 text-[#51695e] hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
           >المالية</a
+        >
+        <a
+          routerLink="/payments"
+          aria-current="page"
+          class="min-h-10 rounded-xl px-3 py-3 text-[#51695e] hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
+          >المدفوعات</a
         >
         <a
           routerLink="/invoices"
@@ -131,7 +137,7 @@
             تعذر عرض القائمة. أعد المحاولة بعد معالجة الخطأ الموضح أعلاه.
           </div>
         } @else if (paymentRows().length) {
-          <div class="mt-5 overflow-x-auto">
+          <div class="rtl-table-scroll mt-5 overflow-x-auto">
             <table class="w-full min-w-[900px] text-right text-sm">
               <thead class="text-xs text-[#71847a]">
                 <tr>
@@ -253,21 +259,21 @@
                 @for (option of studentOptions(); track option.id) {
                   <button
                     type="button"
-                    class="min-h-12 rounded-xl border px-3 text-right text-sm font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
+                    class="min-h-12 min-w-0 rounded-xl border px-3 text-right text-sm font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
                     [class.border-[#087b59]]="paymentForm.controls.studentId.value === option.id"
                     [class.bg-[#f2faf4]]="paymentForm.controls.studentId.value === option.id"
                     [class.border-[#dce8df]]="paymentForm.controls.studentId.value !== option.id"
                     [attr.aria-pressed]="paymentForm.controls.studentId.value === option.id"
                     (click)="selectStudent(option)"
                   >
-                    {{ option.name }}
-                    <span class="text-xs font-normal text-[#71847a]" dir="ltr">{{
+                    <span class="break-words">{{ option.name }}</span>
+                    <span class="break-all text-xs font-normal text-[#71847a]" dir="ltr">{{
                       option.phone
                     }}</span>
                   </button>
                 }
               </div>
-              <div class="mt-3 flex items-center justify-between text-xs text-[#71847a]">
+              <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#71847a]">
                 <span
                   >الصفحة {{ studentPagination().page }} من
                   {{ studentPagination().totalPages || 1 }}</span
@@ -403,7 +409,7 @@
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p class="text-xs font-bold text-[#71847a]">معرّف الدفعة</p>
-              <h2 id="payment-detail-title" class="mt-1 text-lg font-black" dir="ltr">
+              <h2 id="payment-detail-title" class="mt-1 break-all text-lg font-black" dir="ltr">
                 {{ current.id }}
               </h2>
               <p class="mt-2 text-sm text-[#51695e]">
@@ -435,17 +441,17 @@
             </article>
             <article class="rounded-xl bg-[#fafcfb] p-4">
               <h3 class="text-xs text-[#71847a]">المبلغ المستلم</h3>
-              <p class="mt-2 text-lg font-black" dir="ltr">{{ money(current.amount) }} ج.م</p>
+              <p class="mt-2 break-words text-lg font-black" dir="ltr">{{ money(current.amount) }} ج.م</p>
             </article>
             <article class="rounded-xl bg-[#fafcfb] p-4">
               <h3 class="text-xs text-[#71847a]">المخصّص</h3>
-              <p class="mt-2 text-lg font-black" dir="ltr">
+              <p class="mt-2 break-words text-lg font-black" dir="ltr">
                 {{ money(current.allocatedAmount) }} ج.م
               </p>
             </article>
             <article class="rounded-xl bg-[#fafcfb] p-4">
               <h3 class="text-xs text-[#71847a]">غير المخصّص</h3>
-              <p class="mt-2 text-lg font-black" dir="ltr">
+              <p class="mt-2 break-words text-lg font-black" dir="ltr">
                 {{ money(current.unallocatedAmount) }} ج.م
               </p>
             </article>
@@ -543,7 +549,7 @@
                 }
               </div>
               @if (invoicePagination().totalPages > 1) {
-                <div class="mt-3 flex items-center justify-between text-xs text-[#71847a]">
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#71847a]">
                   <span
                     >الصفحة {{ invoicePagination().page }} من
                     {{ invoicePagination().totalPages }}</span
@@ -645,7 +651,7 @@
           } @else if (allocationsLoading()) {
             <p class="mt-4 text-xs text-[#71847a]" aria-live="polite">جارٍ تحميل التخصيصات...</p>
           } @else if (allocations().length) {
-            <div class="mt-3 overflow-x-auto">
+            <div class="rtl-table-scroll mt-3 overflow-x-auto">
               <table class="w-full min-w-[500px] text-right text-sm">
                 <thead class="text-xs text-[#71847a]">
                   <tr>

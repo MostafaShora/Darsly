@@ -1,13 +1,13 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header class="border-b border-[#e4ece6] bg-white">
     <div
-      class="mx-auto flex min-h-[72px] max-w-[1460px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 xl:px-10"
+      class="workspace-page-header mx-auto min-h-[72px] max-w-[1460px] px-4 py-3 sm:px-7 xl:px-10"
     >
-      <div>
+      <div class="workspace-page-title">
         <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
         <h1 class="text-base font-black">{{ isDetailView() ? 'ملف الجلسة' : 'إدارة الجلسات' }}</h1>
       </div>
-      <nav class="flex flex-wrap items-center gap-2 text-xs font-bold" aria-label="التنقل بين الأقسام">
+      <nav class="workspace-section-nav" aria-label="التنقل بين الأقسام">
         <a routerLink="/dashboard" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">لوحة التحكم</a>
         <a routerLink="/groups" class="min-h-10 rounded-xl px-3 py-3 hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">المجموعات</a>
         <a routerLink="/sessions" aria-current="page" class="min-h-10 rounded-xl bg-[#edf8f1] px-3 py-3 text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">الجلسات</a>
@@ -78,7 +78,7 @@
         @if (groupOptionsError()) {
           <p class="mt-2 text-xs text-[#9b493e]" role="alert">{{ groupOptionsError() }}</p>
         }
-        <div class="mt-2 flex items-center justify-between text-[11px] text-[#71847a]">
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71847a]">
           <button type="button" class="min-h-8 rounded-lg border border-[#dce8df] px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-50" [disabled]="groupsLoading() || groupPagination().page <= 1" (click)="changeGroupOptionsPage(groupPagination().page - 1)">مجموعات سابقة</button>
           <span aria-live="polite">صفحة المجموعات {{ groupPagination().page }} من {{ groupPagination().totalPages }}</span>
           <button type="button" class="min-h-8 rounded-lg border border-[#dce8df] px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-50" [disabled]="groupsLoading() || groupPagination().page >= groupPagination().totalPages" (click)="changeGroupOptionsPage(groupPagination().page + 1)">مجموعات تالية</button>
@@ -97,7 +97,7 @@
             }
           </div>
         } @else {
-          <div class="mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+          <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
             <table class="w-full min-w-[760px] text-right text-xs">
               <caption class="sr-only">الجلسات في مساحة العمل الحالية</caption>
               <thead class="bg-[#f8faf8] text-[#526b5f]">
@@ -156,8 +156,8 @@
                 } @else {
                   <div class="max-h-44 overflow-y-auto rounded-lg border border-[#e4ece6] bg-white" role="group" aria-label="اختيار مجموعة للجلسة">
                     @for (item of groupFormOptions(); track item.id) {
-                      <button type="button" class="flex min-h-10 w-full items-center justify-between border-b border-[#edf2ee] px-3 text-start text-xs last:border-0 hover:bg-[#f2faf4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" [class.bg-[#eff8f2]]="sessionForm.controls.groupId.value === item.id" [attr.aria-pressed]="sessionForm.controls.groupId.value === item.id" (click)="selectFormGroup(item)">
-                        <span class="font-bold">{{ item.name }}</span><span class="text-[#71847a]">{{ groupStatusLabel(item) }}</span>
+                      <button type="button" class="flex min-h-10 w-full items-center justify-between gap-2 border-b border-[#edf2ee] px-3 text-start text-xs last:border-0 hover:bg-[#f2faf4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" [class.bg-[#eff8f2]]="sessionForm.controls.groupId.value === item.id" [attr.aria-pressed]="sessionForm.controls.groupId.value === item.id" (click)="selectFormGroup(item)">
+                        <span class="min-w-0 flex-1 break-words font-bold">{{ item.name }}</span><span class="shrink-0 text-[#71847a]">{{ groupStatusLabel(item) }}</span>
                       </button>
                     }
                   </div>
@@ -165,7 +165,7 @@
                 @if (groupOptionsError()) {
                   <p class="text-xs text-[#9b493e]" role="alert">{{ groupOptionsError() }}</p>
                 }
-                <div class="flex items-center justify-between text-[11px] text-[#71847a]">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71847a]">
                   <button type="button" class="min-h-8 rounded-lg border border-[#dce8df] px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-50" [disabled]="groupsLoading() || groupPagination().page <= 1" (click)="changeGroupOptionsPage(groupPagination().page - 1)">السابق</button>
                   <span aria-live="polite">صفحة {{ groupPagination().page }} من {{ groupPagination().totalPages }}</span>
                   <button type="button" class="min-h-8 rounded-lg border border-[#dce8df] px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-50" [disabled]="groupsLoading() || groupPagination().page >= groupPagination().totalPages" (click)="changeGroupOptionsPage(groupPagination().page + 1)">التالي</button>

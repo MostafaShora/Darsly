@@ -42,10 +42,12 @@
 </button>
 
 <div
+  #listboxElement
   [id]="listboxId"
   role="listbox"
+  popover="manual"
   [attr.aria-labelledby]="controlId"
-  class="fixed z-[1000] overflow-y-auto rounded-xl border border-[#dce8df] bg-white p-1 shadow-lg transition-[opacity,transform] duration-150 ease-out"
+  class="fixed inset-auto z-[1000] m-0 overflow-y-auto rounded-xl border border-[#dce8df] bg-white p-1 shadow-lg transition-[opacity,transform] duration-150 ease-out"
   [class.pointer-events-none]="!isOpen()"
   [class.scale-95]="!isOpen()"
   [class.opacity-0]="!isOpen()"

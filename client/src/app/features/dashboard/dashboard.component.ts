@@ -1,4 +1,13 @@
-import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -37,7 +46,7 @@ interface DashboardNavigationItem {
 }
 
 interface DashboardMetric {
-  id: 'students' | 'groups' | 'sessions' | 'payments';
+  id: 'students' | 'groups' | 'sessions' | 'attendance' | 'payments';
   label: string;
   icon: DashboardIcon;
 }
@@ -81,6 +90,7 @@ const DASHBOARD_METRICS: readonly DashboardMetric[] = [
   { id: 'students', label: 'الطلاب', icon: 'users-round' },
   { id: 'groups', label: 'المجموعات الدراسية', icon: 'book-open' },
   { id: 'sessions', label: 'الحصص', icon: 'calendar-days' },
+  { id: 'attendance', label: 'نسبة الحضور', icon: 'clipboard-check' },
   { id: 'payments', label: 'المدفوعات', icon: 'wallet' },
 ];
 
@@ -138,6 +148,10 @@ export class DashboardComponent {
   private readonly router = inject(Router);
   private readonly currentDate = new Date();
   private readonly destroyRef = inject(DestroyRef);
+  @ViewChild('dashboardSidebar') private dashboardSidebar?: ElementRef<HTMLElement>;
+  @ViewChild('mobileNavigationTrigger')
+  private mobileNavigationTrigger?: ElementRef<HTMLButtonElement>;
+  private mobileNavigationFocusFrame: number | null = null;
 
   readonly teacher = this.authService.currentUser;
   readonly teacherName = computed(() => this.teacher()?.name ?? '');
@@ -200,6 +214,7 @@ export class DashboardComponent {
   private workspaceSubscription: Subscription | null = null;
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.cancelMobileNavigationFocus());
     this.loadDashboard();
   }
 
@@ -409,11 +424,62 @@ export class DashboardComponent {
   }
 
   toggleMobileNavigation(): void {
-    this.isMobileNavigationOpen.update((isOpen) => !isOpen);
+    if (this.isMobileNavigationOpen()) {
+      this.closeMobileNavigation();
+      return;
+    }
+
+    this.isMobileNavigationOpen.set(true);
+    this.mobileNavigationFocusFrame = requestAnimationFrame(() => {
+      this.mobileNavigationFocusFrame = null;
+      this.dashboardSidebar?.nativeElement
+        .querySelector<HTMLElement>('nav[aria-label="التنقل الرئيسي"] a[href]')
+        ?.focus();
+    });
   }
 
-  closeMobileNavigation(): void {
+  closeMobileNavigation(restoreFocus = true): void {
+    const wasOpen = this.isMobileNavigationOpen();
     this.isMobileNavigationOpen.set(false);
+    this.cancelMobileNavigationFocus();
+    if (wasOpen && restoreFocus) this.mobileNavigationTrigger?.nativeElement.focus();
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  handleMobileNavigationKeydown(event: KeyboardEvent): void {
+    if (!this.isMobileNavigationOpen()) return;
+    if (event.key === 'Escape') {
+      this.closeMobileNavigation();
+      return;
+    }
+    if (event.key !== 'Tab' || window.matchMedia('(min-width: 1024px)').matches) return;
+
+    const sidebar = this.dashboardSidebar?.nativeElement;
+    const focusableElements = sidebar?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    if (!focusableElements?.length) {
+      event.preventDefault();
+      return;
+    }
+
+    const first = focusableElements.item(0);
+    const last = focusableElements.item(focusableElements.length - 1);
+    if (!first || !last) return;
+
+    if (sidebar && !sidebar.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   setActiveSection(section: DashboardSection): void {
@@ -421,9 +487,14 @@ export class DashboardComponent {
     this.closeMobileNavigation();
   }
 
-  @HostListener('document:keydown.escape')
-  closeNavigationOnEscape(): void {
-    this.closeMobileNavigation();
+  @HostListener('window:resize')
+  closeMobileNavigationOnDesktop(): void {
+    if (
+      this.isMobileNavigationOpen() &&
+      window.matchMedia('(min-width: 1024px)').matches
+    ) {
+      this.closeMobileNavigation(false);
+    }
   }
 
   signOut(): void {
@@ -448,6 +519,18 @@ export class DashboardComponent {
 
   formatMoney(value: string | undefined): string {
     return formatMoneyExact(value);
+  }
+
+  formatAttendanceRate(value: number | null | undefined): string {
+    return value === null || value === undefined
+      ? '—'
+      : `${new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 1 }).format(value)}٪`;
+  }
+
+  private cancelMobileNavigationFocus(): void {
+    if (this.mobileNavigationFocusFrame === null) return;
+    cancelAnimationFrame(this.mobileNavigationFocusFrame);
+    this.mobileNavigationFocusFrame = null;
   }
 
 }

@@ -1,14 +1,14 @@
 <div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
   <header class="border-b border-[#e4ece6] bg-white">
     <div
-      class="mx-auto flex min-h-[72px] max-w-[1460px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 xl:px-10"
+      class="workspace-page-header mx-auto min-h-[72px] max-w-[1460px] px-4 py-3 sm:px-7 xl:px-10"
     >
-      <div>
+      <div class="workspace-page-title">
         <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
         <h1 class="text-base font-black">{{ isDetailView() ? 'ملف الطالب' : 'إدارة الطلاب' }}</h1>
       </div>
       <nav
-        class="flex flex-wrap items-center gap-2 text-xs font-bold"
+        class="workspace-section-nav"
         aria-label="التنقل بين الأقسام"
       >
         <a
@@ -162,7 +162,7 @@
             }
           </div>
         } @else {
-          <div class="mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+          <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
             <table class="w-full min-w-[720px] text-right text-xs">
               <caption class="sr-only">
                 قائمة الطلاب في مساحة العمل الحالية
@@ -623,14 +623,14 @@
                   @for (guardian of guardianOptions(); track guardian.id) {
                     <button
                       type="button"
-                      class="flex min-h-11 w-full items-center justify-between border-b border-[#edf2ee] px-3 text-start text-xs last:border-0 hover:bg-[#f2faf4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      class="flex min-h-11 w-full items-center justify-between gap-2 border-b border-[#edf2ee] px-3 text-start text-xs last:border-0 hover:bg-[#f2faf4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                       [class.bg-[#eff8f2]]="linkForm.controls.guardianId.value === guardian.id"
                       [attr.aria-pressed]="linkForm.controls.guardianId.value === guardian.id"
                       [disabled]="isGuardianLinked(guardian.id)"
                       (click)="selectGuardian(guardian)"
                     >
-                      <span class="font-bold">{{ guardian.name }}</span
-                      ><span>
+                      <span class="min-w-0 flex-1 break-words font-bold">{{ guardian.name }}</span
+                      ><span class="max-w-[45%] shrink-0 break-words text-end">
                         @if (isGuardianLinked(guardian.id)) {
                           مرتبط بالفعل
                         } @else {
@@ -640,7 +640,7 @@
                     </button>
                   }
                 </div>
-                <div class="mt-2 flex items-center justify-between text-[11px]">
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <button
                     type="button"
                     class="min-h-9 rounded-lg border border-[#dce8df] px-3 disabled:opacity-50"
