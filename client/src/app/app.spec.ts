@@ -1802,7 +1802,7 @@ describe('App', () => {
     expect(compiled.querySelector('h1')?.textContent).toContain('التدريس');
   });
 
-  it('should keep each Journey step paired with its existing image', async () => {
+  it('should keep each Journey step paired with its illustration', async () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
     await TestBed.inject(Router).navigateByUrl('/');
@@ -1819,9 +1819,9 @@ describe('App', () => {
     for (const [index, step] of Array.from(steps ?? []).entries()) {
       step.click();
       fixture.detectChanges();
-      expect(journey?.querySelector('figure img')?.getAttribute('src')).toBe(
-        `/assets/journey-${index + 1}.webp`,
-      );
+      const expectedImage =
+        index === 0 ? '/assets/teacher-3d.png' : `/assets/journey-${index + 1}.webp`;
+      expect(journey?.querySelector('figure img')?.getAttribute('src')).toBe(expectedImage);
       expect(journey?.querySelector('figure img')?.getAttribute('alt')).toBeTruthy();
       expect(journey?.querySelector('article svg')).toBeTruthy();
     }

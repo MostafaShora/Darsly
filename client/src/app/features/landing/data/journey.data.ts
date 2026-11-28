@@ -10,7 +10,7 @@ export const JOURNEY_STEPS: readonly JourneyStep[] = [
     metric: '01',
     metricLabel: 'لوحة التحكم',
     icon: 'layout-dashboard',
-    image: 'journey-1.webp',
+    image: 'teacher-3d.png',
     imageAlt: 'مدرس مبتسم يرحب بك ويحمل جهازًا لوحيًا',
     visualTitle: 'ابدأ يومك بنظرة واضحة',
   },

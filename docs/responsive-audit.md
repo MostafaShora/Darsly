@@ -613,3 +613,71 @@ centering, Sessions dropdowns, and browser-level touch/wheel/keyboard scrolling 
 unverified. After the targeted 440px checks, the browser returned to the public landing page;
 further authenticated checks would require an authorized teacher session. No account was created,
 authentication was bypassed, or credentials were entered.
+
+## Onboarding / Getting Started page UI
+
+### Illustration asset investigation
+
+The default onboarding step used `/assets/journey-1.webp` (`journey-1.webp`, 512×512). Browser
+canvas inspection found no transparent pixels and 113,960 pure-white pixels, confirming that the
+white rectangle is baked into the image rather than caused by the figure styles. The repository
+already contains `/assets/teacher-3d.png`, a transparent 1024×1536 Darsly teacher illustration.
+Visual comparison confirmed it matches the welcome pose and tablet from the original artwork.
+The first journey step now uses that existing approved asset; no filter or blend mode was added.
+The image uses `object-fit: contain`, and its caption now sits below it so the head, hands, and
+feet remain unobscured.
+
+The other five journey images (`journey-2.webp` through `journey-6.webp`) also have opaque
+backgrounds. The available transparent teacher cutouts were not substituted for those
+context-specific scenes without a confirmed match. Recommend supplying matching transparent
+replacements for those five images rather than removing their backgrounds with CSS filters.
+
+### Layout and interaction changes
+
+- On mobile, the six steps are a compact, RTL horizontal scroller above the content card. Its
+  scrollbar indicator is hidden with the existing `.scrollbar-hidden` utility; horizontal
+  scrolling and all six buttons remain available.
+- At tablet and desktop widths, the step list stays on the right and the content card on the left.
+  At tablet widths the columns are proportional; the card's text and illustration split into
+  columns at the wider breakpoint.
+- Step buttons use consistent icon sizing, spacing, active styling, and `aria-current="step"`.
+  The existing selected-step state, ordering, next/previous controls, and progress indicators are
+  unchanged. The component has no completion state, so steps are not marked completed.
+- The illustration panel now uses a light-green surface. The image is contained without scaling
+  or cropping, and its caption no longer overlays the artwork.
+
+### Files changed
+
+- `client/src/app/features/landing/data/journey.data.ts`
+- `client/src/app/features/landing/components/teacher-journey/teacher-journey.component.html`
+- `client/src/app/app.spec.ts` (updated the existing journey-image assertion)
+
+### Verification
+
+**Browser screenshots:** Before-and-after screenshots were captured at 320px mobile and 1440px
+desktop. The desktop after screenshot shows the full transparent illustration, right-side steps,
+left-side card, and non-overlapping caption. Mobile after screenshots show the horizontal step
+scroller and the contained illustration. Screenshots are available in the browser session, not
+stored as repository files.
+
+**Live browser viewports:** Tested 320, 375, 390, 440, 768, 1024, 1280, and 1440px. At every
+width, `document.documentElement.scrollWidth` and `document.body.scrollWidth` matched the viewport.
+RTL was active throughout. At widths through 440px, navigation was above the card and internally
+scrollable; at 768px and wider, the navigation was to the right of the card. At 320px, selecting
+step six scrolled it into view without widening the document. Next, Previous, and the step-six
+disabled-next state were exercised in the browser.
+
+**Automated checks:** `npm test -- --watch=false` passed all 166 tests across 15 files. The
+production build passed; its initial bundle is 515.55 kB, 15.55 kB above the existing 500 kB
+warning budget. `git diff --check` passed; the audit text also has no trailing whitespace.
+
+**Console:** No runtime errors were observed. Angular emitted existing `NG0913` image-size
+warnings for the large Darsly logo and 1024×1536 teacher image; the latter is also used by the
+landing hero.
+
+### Remaining issues
+
+The step-two through step-six source images still contain white backgrounds. Their current
+context-specific scenes remain unchanged pending matching transparent artwork. Browser
+verification covered the requested widths and the default welcome illustration; individual
+artwork replacement suitability for those remaining five steps was not asserted.

@@ -23,22 +23,26 @@
       </p>
     </header>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] lg:gap-6">
+    <div
+      class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(190px,0.68fr)_minmax(0,1.32fr)] md:gap-4 lg:grid-cols-[minmax(220px,280px)_minmax(0,1fr)] lg:gap-6"
+    >
       <nav
-        class="grid grid-cols-2 content-start gap-2 lg:grid-cols-1"
+        class="scrollbar-hidden grid w-full snap-x grid-flow-col auto-cols-[minmax(124px,1fr)] content-start gap-2 overflow-x-auto overscroll-x-contain pb-2 md:grid-flow-row md:grid-cols-1 md:self-start md:overflow-visible md:pb-0"
         aria-label="خطوات استخدام Darsly"
       >
         @for (step of steps; track $index) {
           <button
-            class="flex min-h-[62px] min-w-0 items-center gap-2 rounded-xl border border-transparent bg-white/60 px-2.5 py-2 text-start text-[#71867b] transition-colors hover:border-[#dcefe3] hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 motion-reduce:transition-none lg:gap-3 lg:px-3.5"
-            [class.border-[#dcefe3]]="activeStep() === $index"
+            class="flex min-h-[60px] min-w-0 snap-start items-center gap-2 rounded-xl border border-transparent bg-white/65 px-2 py-2.5 text-start text-[#71867b] transition-[background-color,border-color,box-shadow,color] duration-150 hover:border-[#dcefe3] hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 motion-reduce:transition-none md:gap-3 md:px-3"
+            [class.border-[#b9dfc8]]="activeStep() === $index"
             [class.bg-white]="activeStep() === $index"
             [class.text-[#164436]]="activeStep() === $index"
+            [class.shadow-sm]="activeStep() === $index"
             [attr.aria-pressed]="activeStep() === $index"
+            [attr.aria-current]="activeStep() === $index ? 'step' : null"
             (click)="selectStep($index)"
           >
             <span
-              class="grid size-9 shrink-0 place-items-center rounded-xl bg-[#e8f4ec] text-[#0a8c65] transition-colors motion-reduce:transition-none"
+              class="grid size-9 shrink-0 place-items-center rounded-xl bg-[#e8f4ec] text-[#0a8c65] transition-colors motion-reduce:transition-none md:size-10"
               [class.bg-[#0ca879]]="activeStep() === $index"
               [class.text-white]="activeStep() === $index"
             >
@@ -62,7 +66,7 @@
         aria-atomic="true"
       >
         <header
-          class="flex items-center gap-2 border-b border-[#edf3ef] pb-4 text-xs font-extrabold text-[#55766a]"
+          class="flex items-center gap-2 border-b border-[#edf3ef] pb-3 text-xs font-extrabold text-[#55766a] sm:pb-4"
         >
           <span class="size-2 rounded-full bg-[#11b981]" aria-hidden="true"></span>
           <span>{{ currentStep().eyebrow }}</span>
@@ -72,7 +76,7 @@
         </header>
 
         <div
-          class="grid min-w-0 grid-cols-1 items-center gap-5 py-5 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-7 lg:py-6"
+          class="grid min-w-0 grid-cols-1 items-center gap-4 py-4 sm:gap-5 sm:py-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-6 lg:py-5"
         >
           <div class="min-w-0">
             <span
@@ -87,7 +91,7 @@
             <p class="mt-2 text-[13px] leading-7 text-[#65786f]">
               {{ currentStep().description }}
             </p>
-            <ul class="mt-4 grid gap-2.5">
+            <ul class="mt-3 grid gap-2 sm:mt-4 sm:gap-2.5">
               @for (bullet of currentStep().bullets; track $index) {
                 <li class="flex items-start gap-2.5 text-xs leading-6 text-[#577267]">
                   <span
@@ -101,32 +105,32 @@
           </div>
 
           <figure
-            class="relative isolate grid min-h-[245px] place-items-center overflow-hidden rounded-xl border border-[#dcefe3] bg-gradient-to-tr from-[#f7fcf8] via-[#f2faf4] to-[#e9f6ee] sm:min-h-[280px]"
+            class="relative isolate flex min-h-[260px] flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border border-[#dcefe3] bg-[#eff8f2] px-3 py-2 sm:min-h-[280px]"
           >
             <span
-              class="pointer-events-none absolute size-56 rounded-full bg-[#dff2e5]/80 blur-2xl"
+              class="pointer-events-none absolute size-48 rounded-full bg-[#dff2e5]/70 blur-2xl"
               aria-hidden="true"
             ></span>
             <img
-              class="relative z-10 h-[230px] w-full max-w-[340px] object-contain p-2 drop-shadow-[0_12px_12px_#174d3818] motion-safe:transition-transform motion-safe:duration-300 hover:scale-[1.02] sm:h-[270px]"
+              class="relative z-10 h-[205px] w-full max-w-[340px] object-contain drop-shadow-[0_10px_10px_#174d3818] sm:h-[225px]"
               [src]="'/assets/' + currentStep().image"
               [alt]="currentStep().imageAlt"
-              width="512"
-              height="512"
+              width="1024"
+              height="1536"
               loading="lazy"
               decoding="async"
             />
             <figcaption
-              class="absolute inset-x-3 bottom-3 rounded-lg border border-[#e1eee5] bg-white/95 px-3 py-2 text-center text-[11px] font-extrabold text-[#356052]"
+              class="relative z-10 w-full max-w-[340px] rounded-lg border border-[#dcebe1] bg-white/75 px-3 py-1.5 text-center text-[11px] font-extrabold text-[#356052]"
             >
               {{ currentStep().visualTitle }}
             </figcaption>
           </figure>
         </div>
 
-        <footer class="flex items-center justify-between gap-3 border-t border-[#edf3ef] pt-4">
+        <footer class="flex items-center justify-between gap-2 border-t border-[#edf3ef] pt-4 sm:gap-3">
           <button
-            class="min-h-9 rounded-lg border border-[#dcebe1] px-3 text-xs font-bold text-[#0a7657] transition-colors hover:bg-[#f4faf6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+            class="min-h-10 min-w-16 rounded-lg border border-[#dcebe1] px-3 text-xs font-bold text-[#0a7657] transition-colors hover:bg-[#f4faf6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
             type="button"
             (click)="previous()"
             [disabled]="activeStep() === 0"
@@ -134,7 +138,7 @@
           >
             السابق
           </button>
-          <div class="flex items-center gap-1.5" role="group" aria-label="اختيار خطوة">
+          <div class="flex shrink-0 items-center gap-1.5" role="group" aria-label="اختيار خطوة">
             @for (step of steps; track $index) {
               <button
                 class="size-2 rounded-full bg-[#d9e8df] transition-all hover:bg-[#88c8a6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 motion-reduce:transition-none"
@@ -148,7 +152,7 @@
             }
           </div>
           <button
-            class="min-h-9 rounded-lg border border-[#0ca879] bg-[#0ca879] px-3 text-xs font-bold text-white transition-colors hover:border-[#087b59] hover:bg-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+            class="min-h-10 min-w-16 rounded-lg border border-[#0ca879] bg-[#0ca879] px-3 text-xs font-bold text-white transition-colors hover:border-[#087b59] hover:bg-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
             type="button"
             (click)="next()"
             [disabled]="activeStep() === steps.length - 1"
