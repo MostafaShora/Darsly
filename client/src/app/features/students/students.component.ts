@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -18,11 +19,13 @@ import { PeopleService } from '../../core/services/people.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { WorkspaceSelectorComponent } from '../workspace/workspace-selector.component';
 import { CustomSelectComponent } from '../../shared/components/custom-select/custom-select.component';
+import { StudentInvitationService } from '../../core/services/student-invitation.service';
+import { StudentInvitation } from '../../core/models/student-invitation.models';
 
 @Component({
   selector: 'app-students',
   standalone: true,
-  imports: [CustomSelectComponent, ReactiveFormsModule, RouterLink, WorkspaceSelectorComponent],
+  imports: [CustomSelectComponent, ReactiveFormsModule, RouterLink, WorkspaceSelectorComponent, DatePipe],
   templateUrl: './students.component.html',
 })
 export class StudentsComponent {
@@ -32,6 +35,7 @@ export class StudentsComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly invitationService = inject(StudentInvitationService);
 
   readonly statuses = STUDENT_STATUS_OPTIONS;
   readonly relationships = RELATIONSHIP_OPTIONS;
@@ -84,6 +88,16 @@ export class StudentsComponent {
   readonly linkEditOpen = signal(false);
   readonly error = signal('');
   readonly success = signal('');
+  readonly invitationDialogOpen = signal(false);
+  readonly invitationLoading = signal(false);
+  readonly invitationSending = signal(false);
+  readonly invitationCopying = signal(false);
+  readonly invitationRevoking = signal(false);
+  readonly invitationMessage = signal('');
+  readonly invitationError = signal('');
+  readonly currentInvitation = signal<StudentInvitation | null>(null);
+  readonly invitationSecret = signal('');
+  readonly invitationUrl = signal('');
 
   private workspaceId = '';
   private listRequest = 0;
@@ -285,6 +299,165 @@ export class StudentsComponent {
         this.error.set(getApiErrorMessage(error, 'تعذر حفظ بيانات الطالب.'));
       },
     });
+  }
+
+  openInvitation(): void {
+    const current = this.student();
+    if (!current) return;
+    if (!current.email?.trim()) {
+      this.error.set('أضف بريدًا إلكترونيًا صالحًا للطالب قبل إرسال الدعوة.');
+      return;
+    }
+
+    this.invitationDialogOpen.set(true);
+    this.invitationError.set('');
+    this.invitationMessage.set('');
+    this.invitationSecret.set('');
+    this.invitationUrl.set('');
+    this.loadInvitationForStudent(current.id);
+  }
+
+  closeInvitation(): void {
+    if (this.invitationSending() || this.invitationRevoking()) return;
+    this.invitationDialogOpen.set(false);
+    this.invitationSecret.set('');
+    this.invitationUrl.set('');
+  }
+
+  private loadInvitationForStudent(studentId: string): void {
+    this.invitationLoading.set(true);
+    this.invitationService
+      .listTeacherInvitations(this.workspaceId, studentId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          const latest = page.items[0] ?? null;
+          this.currentInvitation.set(latest);
+          this.invitationLoading.set(false);
+          this.invitationMessage.set(
+            latest
+              ? this.invitationStatusLabel(latest.status)
+              : 'لم يتم إرسال دعوة لهذا الطالب بعد.',
+          );
+        },
+        error: (error: unknown) => {
+          this.invitationLoading.set(false);
+          this.invitationError.set(getApiErrorMessage(error, 'تعذر تحميل حالة الدعوة.'));
+        },
+      });
+  }
+
+  createInvitation(replaceActive = false): void {
+    const current = this.student();
+    if (!current || this.invitationLoading()) return;
+    if (!current.email?.trim()) {
+      this.invitationError.set('لا يمكن إنشاء دعوة لطالب بلا بريد إلكتروني صالح.');
+      return;
+    }
+
+    this.invitationLoading.set(true);
+    this.invitationError.set('');
+    this.invitationService
+      .createTeacherInvitation(this.workspaceId, current.id, replaceActive)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (invitation) => {
+          this.currentInvitation.set(invitation);
+          this.invitationLoading.set(false);
+          if (invitation.invitationSecret) {
+            this.invitationSecret.set(invitation.invitationSecret);
+            this.invitationUrl.set(
+              `${globalThis.location.origin}/sign-up/student?secret=${encodeURIComponent(invitation.invitationSecret)}`,
+            );
+          } else {
+            this.invitationSecret.set('');
+            this.invitationUrl.set('');
+          }
+          this.invitationMessage.set(
+            invitation.reused
+              ? 'تمت إعادة استخدام الدعوة النشطة الحالية.'
+              : 'تم إنشاء الدعوة بنجاح.',
+          );
+        },
+        error: (error: unknown) => {
+          this.invitationLoading.set(false);
+          this.invitationError.set(getApiErrorMessage(error, 'تعذر إنشاء الدعوة.'));
+        },
+      });
+  }
+
+  async copyInvitationLink(): Promise<void> {
+    const url = this.invitationUrl();
+    if (!url || this.invitationCopying()) return;
+    this.invitationCopying.set(true);
+    this.invitationError.set('');
+    try {
+      await navigator.clipboard.writeText(url);
+      this.invitationMessage.set('تم نسخ رابط الدعوة.');
+    } catch {
+      this.invitationError.set('تعذر نسخ الرابط تلقائيًا. يمكنك نسخه من حقل الرابط.');
+    } finally {
+      this.invitationCopying.set(false);
+    }
+  }
+
+  sendInvitationEmail(): void {
+    const current = this.student();
+    const invitation = this.currentInvitation();
+    const secret = this.invitationSecret();
+    if (!current || !invitation || !secret || this.invitationSending()) return;
+    this.invitationSending.set(true);
+    this.invitationError.set('');
+    this.invitationService
+      .sendTeacherInvitationEmail(this.workspaceId, invitation.id, secret)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.invitationSending.set(false);
+          this.invitationMessage.set(`تم إرسال الدعوة إلى ${current.email}.`);
+        },
+        error: (error: unknown) => {
+          this.invitationSending.set(false);
+          this.invitationError.set(getApiErrorMessage(error, 'تعذر إرسال الدعوة بالبريد.'));
+        },
+      });
+  }
+
+  revokeInvitation(): void {
+    const invitation = this.currentInvitation();
+    if (!invitation || this.invitationRevoking()) return;
+    if (!window.confirm('هل تريد إلغاء الدعوة الحالية؟ لن تصبح صالحة للاستخدام.')) return;
+    this.invitationRevoking.set(true);
+    this.invitationError.set('');
+    this.invitationService
+      .revokeTeacherInvitation(this.workspaceId, invitation.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.invitationRevoking.set(false);
+          this.currentInvitation.set(updated);
+          this.invitationSecret.set('');
+          this.invitationUrl.set('');
+          this.invitationMessage.set('تم إلغاء الدعوة.');
+        },
+        error: (error: unknown) => {
+          this.invitationRevoking.set(false);
+          this.invitationError.set(getApiErrorMessage(error, 'تعذر إلغاء الدعوة.'));
+        },
+      });
+  }
+
+  invitationStatusLabel(status: StudentInvitation['status']): string {
+    switch (status) {
+      case 'active':
+        return 'دعوة نشطة';
+      case 'expired':
+        return 'انتهت صلاحية الدعوة';
+      case 'revoked':
+        return 'تم إلغاء الدعوة';
+      case 'consumed':
+        return 'تم استخدام الدعوة';
+    }
   }
 
   openLinkForm(): void {
@@ -551,6 +724,16 @@ export class StudentsComponent {
     this.guardianLinksLoading.set(false);
     this.error.set('');
     this.success.set('');
+    this.invitationDialogOpen.set(false);
+    this.invitationLoading.set(false);
+    this.invitationSending.set(false);
+    this.invitationCopying.set(false);
+    this.invitationRevoking.set(false);
+    this.currentInvitation.set(null);
+    this.invitationSecret.set('');
+    this.invitationUrl.set('');
+    this.invitationMessage.set('');
+    this.invitationError.set('');
   }
 
   private emptyStudent(): {

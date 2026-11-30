@@ -6,6 +6,12 @@ import StudentInvitationModel, {
 import StudentModel from "../models/student.model";
 import { ConflictException, NotFoundException } from "../utils/app-error";
 import { createPaginationMetadata } from "../utils/pagination";
+import WorkspaceModel from "../models/workspace.model";
+import {
+    resendStudentInvitationEmailProvider,
+    StudentInvitationEmailProvider,
+} from "./student-invitation-email.service";
+import { createStudentInvitationSecretHash, matchesStudentInvitationHash } from "./student-invitation-otp.crypto";
 import { assertValidObjectId } from "./workspace-access.service";
 import {
     StudentInvitationListQuery,
@@ -21,13 +27,104 @@ const isDuplicateKeyError = (error: unknown): boolean =>
 
 export interface CreatedStudentInvitation {
     invitation: StudentInvitationDocument;
-    invitationSecret: string;
+    invitationSecret: string | null;
+    reused: boolean;
 }
+
+export interface SentStudentInvitationEmail {
+    delivered: true;
+}
+
+export const sendStudentInvitationEmailService = async (
+    workspaceId: Types.ObjectId,
+    invitationId: string,
+    invitationSecret: string,
+    registrationUrl: string | undefined,
+    provider: StudentInvitationEmailProvider =
+        resendStudentInvitationEmailProvider
+): Promise<SentStudentInvitationEmail> => {
+    if (!provider.available) {
+        throw new ConflictException(
+            "Student invitation email delivery is not configured"
+        );
+    }
+    if (!provider.sendInvitationEmail) {
+        throw new ConflictException(
+            "Student invitation email delivery is not supported"
+        );
+    }
+
+    assertValidObjectId(invitationId, "invitation ID");
+    if (!/^[a-f0-9]{64}$/i.test(invitationSecret)) {
+        throw new ConflictException("Invitation secret is invalid");
+    }
+
+    const now = new Date();
+    const secretHash = createStudentInvitationSecretHash(invitationSecret);
+    const invitation = await StudentInvitationModel.findOne({
+        _id: invitationId,
+        workspaceId,
+        revokedAt: null,
+        consumedAt: null,
+        expiresAt: { $gt: now },
+        secretHash,
+    }).select("+secretHash");
+
+    if (
+        !invitation ||
+        !matchesStudentInvitationHash(invitation.secretHash, secretHash)
+    ) {
+        throw new ConflictException(
+            "The invitation secret is unavailable or no longer active"
+        );
+    }
+
+    const [student, workspace] = await Promise.all([
+        StudentModel.findOne({
+            _id: invitation.studentId,
+            workspaceId,
+            status: "active",
+        }),
+        WorkspaceModel.findOne({
+            _id: workspaceId,
+            status: "active",
+        }),
+    ]);
+
+    const recipient = student?.email?.trim().toLowerCase();
+    if (!student || !workspace || !recipient) {
+        throw new ConflictException(
+            "A valid active student and workspace are required"
+        );
+    }
+
+    const origin = registrationUrl
+        ? new URL(registrationUrl).origin
+        : process.env.DARSLY_APP_URL?.trim();
+    let appBaseUrl = origin || "http://localhost:4200";
+    try {
+        appBaseUrl = new URL(appBaseUrl).origin;
+    } catch {
+        appBaseUrl = "http://localhost:4200";
+    }
+    const url = `${appBaseUrl}/sign-up/student?secret=${encodeURIComponent(invitationSecret)}`;
+
+    await provider.sendInvitationEmail({
+        recipient,
+        studentName: student.name,
+        workspaceName: workspace.name,
+        registrationUrl: url,
+        expiresAt: invitation.expiresAt,
+    });
+
+    return { delivered: true };
+};
 
 export const createStudentInvitationService = async (
     workspaceId: Types.ObjectId,
     creatorUserId: string,
-    studentId: string
+    studentId: string,
+    replaceActive = false
 ): Promise<CreatedStudentInvitation> => {
     assertValidObjectId(studentId, "student ID");
 
@@ -39,6 +136,51 @@ export const createStudentInvitationService = async (
 
     if (!student) {
         throw new NotFoundException("Student not found");
+    }
+
+    if (!student.email?.trim()) {
+        throw new ConflictException(
+            "A valid student email is required before creating an invitation"
+        );
+    }
+
+    const now = new Date();
+    const activeInvitation = await StudentInvitationModel.findOne({
+        workspaceId,
+        studentId: new Types.ObjectId(studentId),
+        revokedAt: null,
+        consumedAt: null,
+        expiresAt: { $gt: now },
+    });
+
+    if (activeInvitation) {
+        if (replaceActive) {
+            const revoked = await StudentInvitationModel.findOneAndUpdate(
+                {
+                    _id: activeInvitation._id,
+                    workspaceId,
+                    revokedAt: null,
+                    consumedAt: null,
+                    expiresAt: { $gt: now },
+                },
+                {
+                    $set: {
+                        revokedAt: now,
+                        revokedBy: new Types.ObjectId(creatorUserId),
+                    },
+                },
+                { returnDocument: "after" }
+            );
+            if (!revoked) {
+                throw new ConflictException("Unable to replace active invitation");
+            }
+        } else {
+        return {
+            invitation: activeInvitation,
+            invitationSecret: null,
+            reused: true,
+        };
+        }
     }
 
     const createdAt = new Date();
@@ -65,7 +207,7 @@ export const createStudentInvitationService = async (
             },
         ]);
 
-        return { invitation, invitationSecret };
+        return { invitation, invitationSecret, reused: false };
     } catch (error) {
         if (isDuplicateKeyError(error)) {
             throw new ConflictException("Unable to create invitation");

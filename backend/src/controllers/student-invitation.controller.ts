@@ -8,29 +8,35 @@ import {
     getStudentInvitationService,
     listStudentInvitationsService,
     revokeStudentInvitationService,
+    sendStudentInvitationEmailService,
 } from "../services/student-invitation.service";
 import {
     CreateStudentInvitationInput,
     StudentInvitationListQuery,
+    SendStudentInvitationEmailInput,
 } from "../validators/student-invitation.validation";
 
 export const createStudentInvitationController = asyncHandler(
     async (req: Request, res: Response): Promise<void> => {
         const context = getWorkspaceContext(req);
-        const { studentId } =
+        const { studentId, replaceActive } =
             getValidatedPart<CreateStudentInvitationInput>(req, "body");
-        const { invitation, invitationSecret } =
+        const { invitation, invitationSecret, reused } =
             await createStudentInvitationService(
                 context.workspace._id,
                 context.userId,
-                studentId
+                studentId,
+                replaceActive
             );
 
-        res.status(201).json({
-            message: "Student invitation created successfully",
+        res.status(reused ? 200 : 201).json({
+            message: reused
+                ? "Existing active student invitation reused"
+                : "Student invitation created successfully",
             data: {
                 ...toStudentInvitationDto(invitation),
-                invitationSecret,
+                ...(invitationSecret ? { invitationSecret } : {}),
+                reused,
             },
         });
     }
@@ -91,6 +97,29 @@ export const revokeStudentInvitationController = asyncHandler(
         res.status(200).json({
             message: "Student invitation revoked successfully",
             data: toStudentInvitationDto(invitation),
+        });
+    }
+);
+
+export const sendStudentInvitationEmailController = asyncHandler(
+    async (req: Request, res: Response): Promise<void> => {
+        const context = getWorkspaceContext(req);
+        const { invitationId } = getValidatedPart<{ invitationId: string }>(
+            req,
+            "params"
+        );
+        const { invitationSecret, registrationUrl } =
+            getValidatedPart<SendStudentInvitationEmailInput>(req, "body");
+        await sendStudentInvitationEmailService(
+            context.workspace._id,
+            invitationId,
+            invitationSecret,
+            registrationUrl
+        );
+
+        res.status(202).json({
+            message: "Student invitation email sent successfully",
+            data: { delivered: true },
         });
     }
 );

@@ -7,7 +7,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/services/auth.service';
 import { StudentInvitationService } from '../../../../core/services/student-invitation.service';
 import { getApiErrorMessage } from '../../../../core/utils/api-error';
@@ -32,6 +32,7 @@ export class StudentInvitationSignUpComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly invitationService = inject(StudentInvitationService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   readonly authService = inject(AuthService);
 
   readonly invitationForm = this.formBuilder.nonNullable.group({
@@ -61,6 +62,13 @@ export class StudentInvitationSignUpComponent {
   readonly statusMessage = signal('');
 
   private redemption: StartedStudentInvitationRedemption | null = null;
+
+  constructor() {
+    const secret = this.route.snapshot.queryParamMap.get('secret');
+    if (secret) {
+      this.invitationForm.controls.invitationSecret.setValue(secret.trim());
+    }
+  }
 
   startRedemption(): void {
     this.invitationForm.markAllAsTouched();

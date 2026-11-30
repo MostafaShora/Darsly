@@ -70,6 +70,20 @@
             </a>
           }
         </nav>
+        <a
+          class="mt-1 flex min-h-11 items-center gap-2 rounded-xl px-3 text-[13px] font-bold text-[#087b59] transition-colors hover:bg-[#edf8f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          routerLink="/student-approvals"
+        >
+          <span>طلبات انضمام الطلاب</span>
+          @if (approvalCount() > 0) {
+            <span
+              class="ms-auto grid min-w-5 place-items-center rounded-full bg-[#087b59] px-1.5 py-0.5 text-[10px] font-black text-white"
+              [attr.aria-label]="approvalCount() + ' طلب انضمام جديد'"
+            >
+              {{ approvalCount() }}
+            </span>
+          }
+        </a>
       </div>
 
       <div class="mt-auto border-t border-[#edf2ee] pt-4">

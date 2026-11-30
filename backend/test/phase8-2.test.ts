@@ -45,6 +45,7 @@ const makeStudent = () => ({
     _id: studentId,
     workspaceId,
     name: "Student One",
+    email: "student@example.test",
     status: "active" as const,
 });
 
@@ -129,6 +130,11 @@ test("creation uses trusted Workspace context, stores only a hashed secret, and 
             studentFilter = filter;
             return makeStudent();
         }) as never
+    );
+    t.mock.method(
+        StudentInvitationModel,
+        "findOne",
+        (async () => null) as never
     );
     t.mock.method(
         StudentInvitationModel,
@@ -225,6 +231,16 @@ test("creation rejects inactive or foreign-Workspace Students", async (t) => {
 test("controller derives creator and Workspace from authorized request context and returns the raw secret only at creation", async (t) => {
     let persisted: Record<string, unknown> | undefined;
     t.mock.method(StudentModel, "findOne", (async () => makeStudent()) as never);
+    t.mock.method(
+        StudentInvitationModel,
+        "findOne",
+        (async () => null) as never
+    );
+    t.mock.method(
+        StudentInvitationModel,
+        "findOne",
+        (async () => null) as never
+    );
     t.mock.method(
         StudentInvitationModel,
         "create",

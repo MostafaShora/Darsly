@@ -26,6 +26,7 @@ import {
 import { LearningService } from '../../core/services/learning.service';
 import { formatMoneyExact } from '../../core/utils/finance';
 import { WorkspaceSelectorComponent } from '../workspace/workspace-selector.component';
+import { StudentInvitationService } from '../../core/services/student-invitation.service';
 
 type DashboardSection =
   'overview' | 'students' | 'groups' | 'schedule' | 'attendance' | 'payments' | 'reports';
@@ -207,7 +208,9 @@ export class DashboardComponent {
   readonly workspaceAvailability = signal<WorkspaceAvailability | null>(null);
   readonly workspaceLoading = signal(true);
   readonly workspaceError = signal('');
+  readonly approvalCount = signal(0);
   private readonly workspaceService = inject(WorkspaceService);
+  private readonly invitationService = inject(StudentInvitationService);
   private readonly reportService = inject(ReportService);
   private readonly learningService = inject(LearningService);
   private workspaceRequestId = 0;
@@ -254,11 +257,13 @@ export class DashboardComponent {
           this.recentActivity.set([]);
           this.recentActivityError.set('');
           if (availability.kind !== 'active') {
+            this.approvalCount.set(0);
             this.dashboardLoading.set(false);
             this.upcomingSessionsLoading.set(false);
             this.recentActivityLoading.set(false);
             return;
           }
+          this.loadApprovalCount(availability.workspace._id, requestId);
           this.loadUpcomingSessions(availability.workspace._id, requestId);
           this.loadRecentActivity(availability.workspace._id, requestId);
           const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -299,6 +304,22 @@ export class DashboardComponent {
 
   retryDashboardData(): void {
     this.loadDashboard(true);
+  }
+
+  private loadApprovalCount(workspaceId: string, requestId: number): void {
+    this.invitationService
+      .listApprovalRequests(workspaceId, 1)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (!this.isCurrentWorkspaceRequest(requestId, workspaceId)) return;
+          this.approvalCount.set(page.pagination.totalItems);
+        },
+        error: () => {
+          if (!this.isCurrentWorkspaceRequest(requestId, workspaceId)) return;
+          this.approvalCount.set(0);
+        },
+      });
   }
 
   formatSessionDate(value: string): string {

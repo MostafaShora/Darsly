@@ -69,4 +69,57 @@ describe('StudentInvitationService', () => {
       },
     });
   });
+
+  it('uses Workspace teacher invitation and approval endpoints', () => {
+    const workspaceId = 'workspace-1';
+    const studentId = 'student-1';
+    const workspacesUrl = `${environment.apiBaseUrl}/workspaces/${workspaceId}`;
+
+    service.createTeacherInvitation(workspaceId, studentId).subscribe();
+    const create = httpTesting.expectOne(`${workspacesUrl}/student-invitations`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual({ studentId, replaceActive: false });
+    create.flush({
+      message: 'Student invitation created successfully',
+      data: {
+        id: 'invitation-1',
+        workspaceId,
+        studentId,
+        status: 'active',
+        expiresAt: '2026-12-07T00:00:00.000Z',
+        revokedAt: null,
+        createdAt: '2026-11-30T00:00:00.000Z',
+        updatedAt: '2026-11-30T00:00:00.000Z',
+        reused: false,
+        invitationSecret: 'b'.repeat(64),
+      },
+    });
+
+    service.listApprovalRequests(workspaceId).subscribe();
+    const requests = httpTesting.expectOne(
+      `${workspacesUrl}/student-invitation-approvals?page=1&pageSize=20`,
+    );
+    expect(requests.request.method).toBe('GET');
+    requests.flush({
+      message: 'Student approval requests retrieved',
+      data: {
+        items: [],
+        pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+      },
+    });
+
+    service.approveRequest(workspaceId, 'redemption-1').subscribe();
+    const approve = httpTesting.expectOne(
+      `${workspacesUrl}/student-invitation-approvals/redemption-1/approve`,
+    );
+    expect(approve.request.method).toBe('POST');
+    approve.flush({ message: 'Student access activated', data: { state: 'consumed' } });
+
+    service.rejectRequest(workspaceId, 'redemption-1').subscribe();
+    const reject = httpTesting.expectOne(
+      `${workspacesUrl}/student-invitation-approvals/redemption-1/reject`,
+    );
+    expect(reject.request.method).toBe('POST');
+    reject.flush({ message: 'Student invitation rejected' });
+  });
 });

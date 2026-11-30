@@ -47,7 +47,7 @@ export const listStudentInvitationApprovalRequestsService = async (
         workspaceId,
         status: "active",
         _id: { $in: activeInvitations.map((invitation) => invitation.studentId) },
-    }).select("_id");
+    }).select("_id name email");
     const studentIds = activeStudents.map((student) => student._id);
     if (studentIds.length === 0) {
         return {
@@ -72,12 +72,21 @@ export const listStudentInvitationApprovalRequestsService = async (
     ]);
 
     return {
-        items: items.map((item) => ({
-            redemptionId: item._id.toString(),
-            studentId: item.studentId.toString(),
-            verifiedAt: item.otpVerifiedAt,
-            requestedAt: item.createdAt,
-        })),
+        items: items.map((item) => {
+            const student = activeStudents.find((candidate) =>
+                candidate._id.equals(item.studentId)
+            );
+            return {
+                redemptionId: item._id.toString(),
+                studentId: item.studentId.toString(),
+                studentName: student?.name ?? "Student",
+                email: student?.email ?? null,
+                emailVerified: true,
+                status: "pending" as const,
+                verifiedAt: item.otpVerifiedAt,
+                requestedAt: item.createdAt,
+            };
+        }),
         pagination: createPaginationMetadata(
             query.page,
             query.pageSize,

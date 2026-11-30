@@ -214,6 +214,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'student-approvals',
+    canActivate: [authGuard, workspaceGuard],
+    loadComponent: () =>
+      import('./features/student-approvals/student-approvals.component').then(
+        (module) => module.StudentApprovalsComponent,
+      ),
+  },
+  {
     path: 'guardians/:guardianId',
     canActivate: [authGuard, workspaceGuard],
     loadComponent: () =>

@@ -1,0 +1,145 @@
+<div class="min-h-screen bg-[#f5f8f6] text-[#173b32]" dir="rtl" lang="ar">
+  <header class="workspace-page-header sticky top-0 z-30 min-h-[72px] border-b border-[#e4ece6] bg-white px-4 py-3 sm:px-7">
+    <div class="workspace-page-title">
+      <p class="text-[11px] font-semibold text-[#71847a]">مساحة عمل المدرّس</p>
+      <h1 class="text-base font-black">طلبات انضمام الطلاب</h1>
+    </div>
+    <nav class="workspace-section-nav" aria-label="التنقل بين الأقسام">
+      <a routerLink="/dashboard" class="min-h-10 rounded-xl px-3 py-3 text-[#51695e] hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">لوحة التحكم</a>
+      <a routerLink="/students" class="min-h-10 rounded-xl px-3 py-3 text-[#51695e] hover:bg-[#f2f7f3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">الطلاب</a>
+      <a routerLink="/student-approvals" aria-current="page" class="min-h-10 rounded-xl bg-[#edf8f1] px-3 py-3 text-[#087b59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">طلبات الانضمام</a>
+    </nav>
+    <app-workspace-selector></app-workspace-selector>
+  </header>
+
+  <main class="mx-auto max-w-[1460px] px-4 py-6 sm:px-7 xl:px-10">
+    @if (success()) {
+      <p class="mb-4 rounded-xl border border-[#d1ead9] bg-[#f2faf4] p-4 text-sm leading-6 text-[#087b59]" role="status" aria-live="polite">
+        {{ success() }}
+      </p>
+    }
+    @if (error()) {
+      <p class="mb-4 rounded-xl border border-[#f1d9d5] bg-[#fff8f7] p-4 text-sm leading-6 text-[#9b493e]" role="alert">
+        {{ error() }}
+      </p>
+    }
+
+    <section class="rounded-2xl border border-[#e4ece6] bg-white p-5 sm:p-6" aria-labelledby="approval-heading">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="approval-heading" class="text-lg font-black">طلبات انضمام الطلاب</h2>
+          <p class="mt-1 text-xs leading-6 text-[#71847a]">الطلبات التي أكملت التحقق من البريد وتنتهي موافقة المدرّس عليها.</p>
+        </div>
+        <button
+          type="button"
+          class="min-h-10 rounded-xl border border-[#dce8df] px-4 text-xs font-extrabold text-[#087b59] hover:bg-[#f2faf4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+          [disabled]="loading()"
+          (click)="loadRequests()"
+        >
+          تحديث
+        </button>
+      </div>
+
+      @if (workspaceLoading() || loading()) {
+        <div class="mt-5 grid min-h-48 place-items-center rounded-xl border border-[#e4ece6] bg-[#fafcfb] text-sm text-[#71847a]" aria-live="polite" aria-busy="true">
+          جارٍ تحميل طلبات الانضمام...
+        </div>
+      } @else if (requests().length === 0) {
+        <div class="mt-5 rounded-xl border border-dashed border-[#dce8df] bg-[#fafcfb] px-5 py-12 text-center">
+          <h3 class="text-sm font-extrabold text-[#38554a]">لا توجد طلبات انضمام جديدة</h3>
+          <p class="mt-2 text-xs leading-6 text-[#71847a]">ستظهر هنا الطلبات بعد اكتمال الطالب للتحقق من البريد.</p>
+        </div>
+      } @else {
+        <div class="rtl-table-scroll mt-5 overflow-x-auto rounded-xl border border-[#e4ece6]">
+          <table class="w-full min-w-[760px] text-right text-xs">
+            <caption class="sr-only">طلبات انضمام الطلاب في مساحة العمل الحالية</caption>
+            <thead class="bg-[#f8faf8] text-[#526b5f]">
+              <tr>
+                <th scope="col" class="p-3 font-extrabold">الطالب</th>
+                <th scope="col" class="p-3 font-extrabold">البريد الإلكتروني</th>
+                <th scope="col" class="p-3 font-extrabold">تاريخ تقديم الطلب</th>
+                <th scope="col" class="p-3 font-extrabold">التحقق والحالة</th>
+                <th scope="col" class="p-3 font-extrabold"><span class="sr-only">الإجراءات</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (request of requests(); track request.redemptionId) {
+                <tr class="border-t border-[#edf2ee]">
+                  <th scope="row" class="p-3 font-extrabold text-[#29483d]">{{ request.studentName }}</th>
+                  <td class="p-3" dir="ltr">{{ request.email || 'غير متاح' }}</td>
+                  <td class="p-3">{{ request.requestedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+                  <td class="p-3">
+                    <div class="flex flex-wrap gap-2">
+                      <span class="rounded-full bg-[#eff8f2] px-2.5 py-1 font-bold text-[#087b59]">
+                        {{ request.emailVerified ? 'تم التحقق من البريد' : 'البريد غير متحقق' }}
+                      </span>
+                      <span class="rounded-full bg-[#fff7e6] px-2.5 py-1 font-bold text-[#8a6814]">طلب جديد</span>
+                    </div>
+                  </td>
+                  <td class="p-3">
+                    <div class="flex min-w-[190px] gap-2">
+                      <button
+                        type="button"
+                        class="min-h-10 rounded-lg bg-[#087b59] px-3 font-extrabold text-white hover:bg-[#066b4e] disabled:cursor-wait disabled:opacity-60"
+                        [disabled]="actioningId() !== null"
+                        (click)="askConfirmation(request, 'approve')"
+                      >
+                        موافقة
+                      </button>
+                      <button
+                        type="button"
+                        class="min-h-10 rounded-lg border border-[#f0d7d3] px-3 font-extrabold text-[#a23e35] hover:bg-[#fff8f7] disabled:cursor-wait disabled:opacity-60"
+                        [disabled]="actioningId() !== null"
+                        (click)="askConfirmation(request, 'reject')"
+                      >
+                        رفض
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5f7469]">
+          <p>إجمالي الطلبات: {{ pagination().totalItems }}</p>
+          <div class="flex items-center gap-2">
+            <button type="button" class="min-h-10 rounded-lg border border-[#dce8df] px-3 font-bold disabled:opacity-50" [disabled]="pagination().page <= 1" (click)="changePage(pagination().page - 1)">السابق</button>
+            <span>صفحة {{ pagination().page }} من {{ pagination().totalPages }}</span>
+            <button type="button" class="min-h-10 rounded-lg border border-[#dce8df] px-3 font-bold disabled:opacity-50" [disabled]="pagination().page >= pagination().totalPages" (click)="changePage(pagination().page + 1)">التالي</button>
+          </div>
+        </div>
+      }
+    </section>
+  </main>
+
+  @if (confirmation(); as pending) {
+    <div class="fixed inset-0 z-[80] grid place-items-center bg-[#173b32]/40 p-4 backdrop-blur-[2px]" role="presentation" (click)="cancelConfirmation()">
+      <section class="w-full max-w-[460px] rounded-[24px] border border-[#e4ece6] bg-white p-5 shadow-2xl shadow-[#173b32]/20 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="approval-confirmation-heading" (click)="$event.stopPropagation()">
+        <h2 id="approval-confirmation-heading" class="text-lg font-black">
+          {{ pending.action === 'approve' ? 'تأكيد الموافقة' : 'تأكيد رفض الطلب' }}
+        </h2>
+        <p class="mt-2 text-sm leading-7 text-[#64796f]">
+          {{ pending.action === 'approve'
+            ? 'هل تريد تفعيل وصول الطالب إلى بوابة الطلاب؟'
+            : 'هل تريد رفض الطلب وإلغاء دعوة الطالب؟ لن يمكن استخدام الدعوة بعد ذلك.' }}
+        </p>
+        <p class="mt-3 rounded-xl bg-[#f8faf8] p-3 text-sm font-extrabold">{{ pending.request.studentName }}</p>
+        <div class="mt-5 grid grid-cols-2 gap-2">
+          <button type="button" class="min-h-11 rounded-xl border border-[#dce8df] px-4 text-xs font-extrabold text-[#526b5f] disabled:opacity-50" [disabled]="actioningId() !== null" (click)="cancelConfirmation()">إلغاء</button>
+          <button
+            type="button"
+            class="min-h-11 rounded-xl px-4 text-xs font-extrabold text-white disabled:cursor-wait disabled:opacity-60"
+            [class.bg-[#087b59]]="pending.action === 'approve'"
+            [class.bg-[#a23e35]]="pending.action === 'reject'"
+            [disabled]="actioningId() !== null"
+            (click)="confirmAction()"
+          >
+            {{ actioningId() ? 'جارٍ التنفيذ...' : (pending.action === 'approve' ? 'الموافقة' : 'رفض الطلب') }}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+</div>
