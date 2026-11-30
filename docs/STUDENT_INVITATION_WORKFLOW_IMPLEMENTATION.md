@@ -132,11 +132,11 @@ RESEND_FROM_EMAIL
 FRONTEND_ORIGIN
 ```
 
-The backend also supports optional OTP budget variables from `backend/.env.example`:
+The backend also supports these optional OTP budget variables (defaults are applied when they are unset):
 
 ```text
 STUDENT_OTP_SEND_LIMIT_EMAIL
-STUDENT_OTP_SEND_LIMIT_I
+STUDENT_OTP_SEND_LIMIT_IP
 STUDENT_OTP_FAIL_LIMIT_EMAIL
 STUDENT_OTP_ATTEMPT_LIMIT_IP
 ```
@@ -146,10 +146,12 @@ Email delivery:
 - Uses the existing Resend SDK.
 - Fails closed with HTTP 503/409 when configuration or delivery is unavailable.
 - Uses a 10-second abort timeout.
-- Does not return or log OTP or invitation secrets.
+- Does not return or log OTP or invitation secrets. Provider diagnostics redact recipient addresses and codes.
 - Does not create an invalid invitation as a side effect of delivery failure.
 
-The repository now includes `backend/.env.example`. Never copy production secrets into source control.
+`onboarding@resend.dev` is syntactically accepted by the application, while Resend may restrict test-sender delivery to verified recipients. Environment changes in Vercel require a new deployment to take effect. Never copy production secrets into source control.
+
+`DARSLY_APP_URL` is not read by this code path. Invitation registration links are supplied by the frontend, while `FRONTEND_ORIGIN` configures backend CORS.
 
 ## 8. Files changed
 
@@ -162,7 +164,6 @@ Backend:
 - `backend/src/services/student-invitation-email.service.ts`
 - `backend/src/services/student-invitation-approval.service.ts`
 - `backend/test/phase8-2.test.ts`
-- `backend/.env.example`
 
 Frontend:
 
@@ -208,9 +209,9 @@ Browser:
 The project owner must configure:
 
 1. `RESEND_API_KEY`.
-2. `RESEND_FROM_EMAIL` on a verified domain.
+2. `RESEND_FROM_EMAIL` on a verified domain for production; the Resend test sender is limited by Resend's test-recipient policy.
 3. `FRONTEND_ORIGIN` for production registration links.
 4. MongoDB transaction support and deployed schema indexes.
-5. Any optional OTP limits different from `.env.example` defaults.
+5. Any optional OTP limits different from the defaults documented above.
 
 The existing backend `.env` was not modified.

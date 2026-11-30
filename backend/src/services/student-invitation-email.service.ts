@@ -17,6 +17,12 @@ export interface StudentInvitationEmail {
 
 export interface StudentInvitationEmailProvider {
     readonly available: boolean;
+    getConfigurationStatus?(): {
+        apiKeyPresent: boolean;
+        senderPresent: boolean;
+        senderValid: boolean;
+        senderDomain?: string;
+    };
     sendOtpEmail(message: StudentInvitationOtpEmail): Promise<void>;
     sendInvitationEmail?(message: StudentInvitationEmail): Promise<void>;
 }
@@ -93,6 +99,75 @@ interface ResendEnvironment {
     RESEND_API_KEY?: string;
     RESEND_FROM_EMAIL?: string;
 }
+
+const getErrorProperty = (
+    error: unknown,
+    property: string
+): string | number | undefined => {
+    if (typeof error !== "object" || error === null || !(property in error)) {
+        return undefined;
+    }
+
+    const value = (error as Record<string, unknown>)[property];
+    return typeof value === "string" || typeof value === "number"
+        ? value
+        : undefined;
+};
+
+const getSafeErrorMessage = (
+    error: unknown,
+    sensitiveValues: string[]
+): string | undefined => {
+    const message =
+        error instanceof Error
+            ? error.message
+            : getErrorProperty(error, "message");
+    if (typeof message !== "string") {
+        return undefined;
+    }
+
+    let safeMessage = message;
+    for (const sensitiveValue of sensitiveValues) {
+        if (sensitiveValue) {
+            safeMessage = safeMessage
+                .split(sensitiveValue)
+                .join("[redacted]");
+        }
+    }
+
+    return safeMessage
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
+        .replace(/\b\d{6}\b/g, "[redacted-code]")
+        .replace(/\b[a-f0-9]{64}\b/gi, "[redacted-token]")
+        .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, "[redacted-token]")
+        .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+        .slice(0, 500);
+};
+
+const logResendFailure = (
+    stage: "otp" | "invitation",
+    error: unknown,
+    sensitiveValues: string[]
+): void => {
+    const errorName =
+        getErrorProperty(error, "name") ??
+        (error instanceof Error ? error.name : "ResendError");
+    const errorCode =
+        getErrorProperty(error, "code") ??
+        getErrorProperty(error, "errorCode");
+    const errorStatus =
+        getErrorProperty(error, "statusCode") ??
+        getErrorProperty(error, "status");
+    const errorMessage = getSafeErrorMessage(error, sensitiveValues);
+
+    console.error("Resend email delivery failed", {
+        stage,
+        errorName,
+        ...(errorCode !== undefined ? { errorCode } : {}),
+        ...(errorStatus !== undefined ? { errorStatus } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
+    });
+};
 
 const RESEND_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -202,6 +277,30 @@ export class ResendStudentInvitationEmailProvider
         }
     }
 
+    getConfigurationStatus(): {
+        apiKeyPresent: boolean;
+        senderPresent: boolean;
+        senderValid: boolean;
+        senderDomain?: string;
+    } {
+        const environment = this.getEnvironment();
+        const apiKeyPresent = Boolean(environment.RESEND_API_KEY?.trim());
+        const senderValue = environment.RESEND_FROM_EMAIL?.trim();
+        const senderPresent = Boolean(senderValue);
+        const sender = senderValue
+            ? emailSchema.safeParse(senderValue)
+            : undefined;
+
+        return {
+            apiKeyPresent,
+            senderPresent,
+            senderValid: sender?.success ?? false,
+            ...(sender?.success
+                ? { senderDomain: sender.data.split("@")[1] }
+                : {}),
+        };
+    }
+
     async sendOtpEmail(message: StudentInvitationOtpEmail): Promise<void> {
         const { apiKey, fromEmail } = getResendConfiguration(
             this.getEnvironment()
@@ -215,9 +314,22 @@ export class ResendStudentInvitationEmailProvider
                 AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS)
             );
             if (result.error || !result.id) {
-                throw new Error("Resend did not accept the email");
+                logResendFailure(
+                    "otp",
+                    result.error ?? new Error("Resend response did not include a message ID"),
+                    [apiKey, fromEmail, message.recipient, message.code]
+                );
+                throw new StudentInvitationEmailDeliveryError();
             }
-        } catch {
+        } catch (error) {
+            if (!(error instanceof StudentInvitationEmailDeliveryError)) {
+                logResendFailure("otp", error, [
+                    apiKey,
+                    fromEmail,
+                    message.recipient,
+                    message.code,
+                ]);
+            }
             throw new StudentInvitationEmailDeliveryError();
         }
     }
@@ -235,9 +347,31 @@ export class ResendStudentInvitationEmailProvider
                 AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS)
             );
             if (result.error || !result.id) {
-                throw new Error("Resend did not accept the email");
+                logResendFailure(
+                    "invitation",
+                    result.error ?? new Error("Resend response did not include a message ID"),
+                    [
+                        apiKey,
+                        fromEmail,
+                        message.recipient,
+                        message.studentName,
+                        message.workspaceName,
+                        message.registrationUrl,
+                    ]
+                );
+                throw new StudentInvitationEmailDeliveryError();
             }
-        } catch {
+        } catch (error) {
+            if (!(error instanceof StudentInvitationEmailDeliveryError)) {
+                logResendFailure("invitation", error, [
+                    apiKey,
+                    fromEmail,
+                    message.recipient,
+                    message.studentName,
+                    message.workspaceName,
+                    message.registrationUrl,
+                ]);
+            }
             throw new StudentInvitationEmailDeliveryError();
         }
     }

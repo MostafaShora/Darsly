@@ -43,7 +43,15 @@ export const createRequestStudentInvitationOtpController = (
             getValidatedPart<{ redemptionId: string }>(req, "params");
         const { claimToken } =
             getValidatedPart<StudentInvitationClaimInput>(req, "body");
-        await requestOtp(redemptionId, claimToken, req.ip);
+        await requestOtp(
+            redemptionId,
+            claimToken,
+            req.ip,
+            undefined,
+            undefined,
+            undefined,
+            req.get("x-vercel-id")?.slice(0, 128)
+        );
 
         res.status(202).json({
             message: "If eligible, a verification code has been sent",

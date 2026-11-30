@@ -62,7 +62,13 @@ const rateLimitExceeded = (): TooManyRequestsException =>
 const getRateLimitConfig = () => {
     try {
         return getStudentInvitationRateLimitConfig();
-    } catch {
+    } catch (error) {
+        console.error("Student verification rate limit configuration invalid", {
+            stage: "rate_limit_configuration",
+            errorName:
+                error instanceof Error ? error.name : "UnknownError",
+            ...(error instanceof Error ? { errorMessage: error.message } : {}),
+        });
         throw new ServiceUnavailableException(
             "Student verification rate limiting is not configured correctly"
         );
@@ -260,9 +266,26 @@ export const requestStudentInvitationOtpService = async (
     provider: StudentInvitationEmailProvider =
         resendStudentInvitationEmailProvider,
     now: Date = new Date(),
-    limiter: StudentInvitationRateLimiter = mongoStudentInvitationRateLimiter
+    limiter: StudentInvitationRateLimiter = mongoStudentInvitationRateLimiter,
+    requestId?: string
 ): Promise<void> => {
     if (!provider.available) {
+        let configurationStatus: ReturnType<
+            NonNullable<
+                StudentInvitationEmailProvider["getConfigurationStatus"]
+            >
+        > | undefined;
+        try {
+            configurationStatus = provider.getConfigurationStatus?.();
+        } catch {
+            configurationStatus = undefined;
+        }
+        console.error("Student verification email configuration unavailable", {
+            stage: "configuration",
+            redemptionId,
+            ...(requestId ? { requestId } : {}),
+            ...(configurationStatus ?? { diagnosticAvailable: false }),
+        });
         throw new ServiceUnavailableException(
             "Student email delivery configuration is incomplete or invalid. Check RESEND_API_KEY and RESEND_FROM_EMAIL."
         );
@@ -386,7 +409,14 @@ export const requestStudentInvitationOtpService = async (
             code: otp,
             expiresAt,
         });
-    } catch {
+    } catch (error) {
+        console.error("Student invitation OTP delivery failed", {
+            stage: "resend_delivery",
+            redemptionId,
+            ...(requestId ? { requestId } : {}),
+            errorName:
+                error instanceof Error ? error.name : "UnknownError",
+        });
         await StudentInvitationRedemptionModel.findOneAndUpdate(
             {
                 _id: reserved._id,

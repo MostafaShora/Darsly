@@ -123,6 +123,31 @@ test("Resend provider sends a minimal OTP email with an abort timeout", async (t
     assert.equal(warning.mock.callCount(), 0);
 });
 
+test("the Resend test sender is accepted by local validation and passed to the mocked client", async () => {
+    let capturedFrom: string | undefined;
+    const provider = new ResendStudentInvitationEmailProvider(
+        async (_apiKey, payload) => {
+            capturedFrom = payload.from;
+            return { id: "resend-message-id" };
+        },
+        () => ({
+            RESEND_API_KEY: resendApiKey,
+            RESEND_FROM_EMAIL: "onboarding@resend.dev",
+        })
+    );
+
+    assert.equal(provider.available, true);
+    assert.deepEqual(provider.getConfigurationStatus?.(), {
+        apiKeyPresent: true,
+        senderPresent: true,
+        senderValid: true,
+        senderDomain: "resend.dev",
+    });
+    await provider.sendOtpEmail(message);
+
+    assert.equal(capturedFrom, "Darsly <onboarding@resend.dev>");
+});
+
 test("accepted Resend email advances the existing OTP challenge to sent without returning the code", async (t: TestContext) => {
     await withOtpSecret(async () => {
         const redemption = makeStudentInvitationRedemption();
@@ -229,6 +254,12 @@ test("missing Resend API key fails configuration validation without calling the 
     );
 
     assert.equal(provider.available, false);
+    assert.deepEqual(provider.getConfigurationStatus?.(), {
+        apiKeyPresent: false,
+        senderPresent: true,
+        senderValid: true,
+        senderDomain: "example.test",
+    });
     await assert.rejects(
         provider.sendOtpEmail(message),
         (error: unknown) =>
@@ -249,6 +280,11 @@ test("missing sender configuration fails closed without calling the client", asy
     );
 
     assert.equal(provider.available, false);
+    assert.deepEqual(provider.getConfigurationStatus?.(), {
+        apiKeyPresent: true,
+        senderPresent: false,
+        senderValid: false,
+    });
     await assert.rejects(
         provider.sendOtpEmail(message),
         (error: unknown) =>
@@ -259,6 +295,8 @@ test("missing sender configuration fails closed without calling the client", asy
 });
 
 test("runtime configuration failure is explicit and occurs before database access", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
+    let sendCalls = 0;
     const lookup = t.mock.method(
         StudentInvitationRedemptionModel,
         "findOne",
@@ -267,7 +305,10 @@ test("runtime configuration failure is explicit and occurs before database acces
         }) as never
     );
     const provider = new ResendStudentInvitationEmailProvider(
-        async () => ({ id: "unexpected" }),
+        async () => {
+            sendCalls += 1;
+            return { id: "unexpected" };
+        },
         () => ({})
     );
 
@@ -284,13 +325,23 @@ test("runtime configuration failure is explicit and occurs before database acces
             error.message.includes("RESEND_FROM_EMAIL")
     );
     assert.equal(lookup.mock.callCount(), 0);
+    assert.equal(sendCalls, 0);
+    const diagnostic = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostic, /Student verification email configuration unavailable/);
+    assert.match(diagnostic, /"apiKeyPresent":false/);
+    assert.match(diagnostic, /"senderPresent":false/);
+    assert.doesNotMatch(diagnostic, new RegExp(claimToken));
 });
 
-test("Resend rejection details are sanitized", async () => {
+test("Resend rejection details are safely logged and sanitized", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
     const provider = new ResendStudentInvitationEmailProvider(
         async () => ({
             error: {
-                message: `rejected ${resendApiKey} otp ${message.code}`,
+                name: "validation_error",
+                code: "recipient_not_allowed",
+                statusCode: 403,
+                message: `You can only send testing emails to your own email address (${studentEmail}). Domain verification is required to send to other recipients. API key ${resendApiKey}; OTP ${message.code}.`,
             },
         }),
         () => ({
@@ -306,10 +357,19 @@ test("Resend rejection details are sanitized", async () => {
             !error.message.includes(resendApiKey) &&
             !error.message.includes(message.code)
     );
+    const diagnostic = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostic, /validation_error/);
+    assert.match(diagnostic, /recipient_not_allowed/);
+    assert.match(diagnostic, /403/);
+    assert.doesNotMatch(diagnostic, new RegExp(resendApiKey));
+    assert.doesNotMatch(diagnostic, new RegExp(message.code));
+    assert.doesNotMatch(diagnostic, new RegExp(studentEmail));
+    assert.match(diagnostic, /\[redacted\]/);
 });
 
-test("Resend timeout or network failures are sanitized without retries", async () => {
+test("Resend timeout or network failures are sanitized without retries", async (t: TestContext) => {
     let calls = 0;
+    const errorLog = t.mock.method(console, "error", () => undefined);
     const provider = new ResendStudentInvitationEmailProvider(
         async () => {
             calls += 1;
@@ -329,6 +389,9 @@ test("Resend timeout or network failures are sanitized without retries", async (
             !error.message.includes(message.code)
     );
     assert.equal(calls, 1);
+    const diagnostic = JSON.stringify(errorLog.mock.calls);
+    assert.doesNotMatch(diagnostic, new RegExp(resendApiKey));
+    assert.doesNotMatch(diagnostic, new RegExp(message.code));
 });
 
 test("failed Resend delivery leaves the OTP challenge failed and never sent", async (t: TestContext) => {
@@ -436,14 +499,23 @@ test("failed Resend delivery leaves the OTP challenge failed and never sent", as
         assert.equal(sharedReservations.length, 2);
         assert.equal(releasedReservations.length, 0);
         assert.equal(log.mock.callCount(), 0);
-        assert.equal(errorLog.mock.callCount(), 0);
+        assert.equal(errorLog.mock.callCount(), 2);
+        const diagnostics = JSON.stringify(errorLog.mock.calls);
+        assert.doesNotMatch(diagnostics, new RegExp(resendApiKey));
+        assert.doesNotMatch(diagnostics, new RegExp(message.code));
+        assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
         assert.equal(warning.mock.callCount(), 0);
     });
 });
 
 test("OTP request controller never includes a verification code in its response", async () => {
+    let requestArguments:
+        | Parameters<typeof requestStudentInvitationOtpService>
+        | undefined;
     const controller = createRequestStudentInvitationOtpController(
-        async () => undefined
+        async (...args) => {
+            requestArguments = args;
+        }
     );
     const response = {
         statusCode: 0,
@@ -464,6 +536,7 @@ test("OTP request controller never includes a verification code in its response"
                 params: { redemptionId: redemptionId.toString() },
                 body: { claimToken },
             },
+            get: () => "vercel-request-id",
         } as never,
         response as never,
         (error?: unknown) => {
@@ -472,6 +545,7 @@ test("OTP request controller never includes a verification code in its response"
     );
 
     assert.equal(nextError, undefined);
+    assert.equal(requestArguments?.[6], "vercel-request-id");
     assert.equal(response.statusCode, 202);
     assert.equal(
         JSON.stringify(response.body).includes(message.code),

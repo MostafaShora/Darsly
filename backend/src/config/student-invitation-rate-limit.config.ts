@@ -33,7 +33,7 @@ export const getStudentInvitationRateLimitConfig =
             3
         ),
         sendsPerIp: readLimit(
-            "STUDENT_OTP_SEND_LIMIT_I",
+            "STUDENT_OTP_SEND_LIMIT_IP",
             15
         ),
         verificationFailuresPerStudentEmail: readLimit(

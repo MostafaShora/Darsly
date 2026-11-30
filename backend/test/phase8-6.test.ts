@@ -9,6 +9,9 @@ import {
     requestStudentInvitationOtpService,
 } from "../src/services/student-invitation-redemption.service";
 import {
+    getStudentInvitationRateLimitConfig,
+} from "../src/config/student-invitation-rate-limit.config";
+import {
     reserveStudentInvitationRateLimit,
 } from "../src/services/student-invitation-rate-limit.service";
 import { ServiceUnavailableException } from "../src/utils/app-error";
@@ -208,6 +211,22 @@ test("rolling expiry uses MongoDB time and TTL cleanup indexes", async (t: TestC
     );
 });
 
+test("rate-limit configuration reads the documented IP send-limit variable", (t: TestContext) => {
+    const variable = "STUDENT_OTP_SEND_LIMIT_IP";
+    const previousValue = process.env[variable];
+    process.env[variable] = "17";
+
+    try {
+        assert.equal(getStudentInvitationRateLimitConfig().sendsPerIp, 17);
+    } finally {
+        if (previousValue === undefined) {
+            delete process.env[variable];
+        } else {
+            process.env[variable] = previousValue;
+        }
+    }
+});
+
 test("rate-limit storage failures fail closed without leaking identifiers", async (t: TestContext) => {
     const sensitiveEmail = "private.student@example.test";
     const keyHash = createStudentInvitationRateLimitKeyHash(
@@ -260,9 +279,10 @@ test("missing and invalid client IP fail closed before redemption lookup", async
 });
 
 test("invalid rate-limit configuration fails closed before redemption lookup", async (t: TestContext) => {
-    const variable = "STUDENT_OTP_SEND_LIMIT_I";
+    const variable = "STUDENT_OTP_SEND_LIMIT_IP";
     const previousValue = process.env[variable];
     process.env[variable] = "0";
+    const errorLog = t.mock.method(console, "error", () => undefined);
     const lookup = t.mock.method(
         StudentInvitationRedemptionModel,
         "findOne",
@@ -295,6 +315,9 @@ test("invalid rate-limit configuration fails closed before redemption lookup", a
             process.env[variable] = previousValue;
         }
     }
-
     assert.equal(lookup.mock.callCount(), 0);
+    assert.match(
+        JSON.stringify(errorLog.mock.calls),
+        /STUDENT_OTP_SEND_LIMIT_IP/
+    );
 });

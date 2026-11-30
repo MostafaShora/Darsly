@@ -34,7 +34,7 @@ Defaults and rationale:
 | Environment variable | Default per hour | Rationale |
 |---|---:|---|
 | `STUDENT_OTP_SEND_LIMIT_EMAIL` | 3 | Preserves the existing three-send budget across redemptions for one Student/email. |
-| `STUDENT_OTP_SEND_LIMIT_I` | 15 | Allows five independent student flows behind a shared IP at the existing three-send budget each. |
+| `STUDENT_OTP_SEND_LIMIT_IP` | 15 | Allows five independent student flows behind a shared IP at the existing three-send budget each. |
 | `STUDENT_OTP_FAIL_LIMIT_EMAIL` | 5 | Preserves the existing five-attempt ceiling across resends and redemptions for one Student/email. |
 | `STUDENT_OTP_ATTEMPT_LIMIT_IP` | 25 | Allows five independent student flows behind a shared IP at the existing five-attempt ceiling each. |
 
@@ -91,4 +91,6 @@ Teacher approval endpoints are mounted under `/workspaces/:workspaceId/student-i
 
 4. Follow the [Resend Node.js SDK guide](https://resend.com/docs/send-with-nodejs). In a non-production environment, use a test invitation and designated mailbox, then confirm the accepted request and delivery event in Resend before enabling the flow for users.
 
-There is no `.env.example` in the repository, so none was added. Production sending requires a verified sender domain, correctly provisioned secrets, a successful end-to-end email check, verified MongoDB transaction support, and deployed/verified schema indexes, including the shared limiter's unique key and TTL indexes. These deployment checks were not performed here. Configure the four `STUDENT_INVITATION_OTP_*_LIMIT_PER_HOUR` variables only when a deployment needs values different from the defaults above. The repository's broader backend test type-check remains blocked by pre-existing imports of the missing `backend/src/app` module; focused Phase 8 tests and backend source type-check can be run independently.
+The provider reads `RESEND_API_KEY` and `RESEND_FROM_EMAIL` from `process.env` when delivery is requested; it does not create a Resend client during application startup. `onboarding@resend.dev` passes the application's email-format check, but Resend's test-sender recipient restrictions are enforced remotely and can only be diagnosed after an API request. When Vercel environment variables are added or changed, redeploy the Production deployment so the serverless function receives the updated values. A preflight configuration 503 means the request was rejected before Resend; a Resend rejection is logged separately with sensitive values redacted.
+
+The repository does not currently contain `backend/.env.example`. The supported rate-limit names are the four `STUDENT_OTP_*` variables in the table above; the IP send limit is `STUDENT_OTP_SEND_LIMIT_IP`. The older `STUDENT_INVITATION_OTP_*_LIMIT_PER_HOUR` names are not read by this implementation. Production delivery and deployment configuration were not tested here.
