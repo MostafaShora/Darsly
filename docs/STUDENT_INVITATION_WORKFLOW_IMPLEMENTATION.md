@@ -129,16 +129,16 @@ Create these runtime environment variables:
 ```text
 RESEND_API_KEY
 RESEND_FROM_EMAIL
-DARSLY_APP_URL
+FRONTEND_ORIGIN
 ```
 
 The backend also supports optional OTP budget variables from `backend/.env.example`:
 
 ```text
-STUDENT_INVITATION_OTP_SUBJECT_SEND_LIMIT_PER_HOUR
-STUDENT_INVITATION_OTP_IP_SEND_LIMIT_PER_HOUR
-STUDENT_INVITATION_OTP_SUBJECT_FAILURE_LIMIT_PER_HOUR
-STUDENT_INVITATION_OTP_IP_ATTEMPT_LIMIT_PER_HOUR
+STUDENT_OTP_SEND_LIMIT_EMAIL
+STUDENT_OTP_SEND_LIMIT_I
+STUDENT_OTP_FAIL_LIMIT_EMAIL
+STUDENT_OTP_ATTEMPT_LIMIT_IP
 ```
 
 Email delivery:
@@ -209,7 +209,7 @@ The project owner must configure:
 
 1. `RESEND_API_KEY`.
 2. `RESEND_FROM_EMAIL` on a verified domain.
-3. `DARSLY_APP_URL` for production registration links.
+3. `FRONTEND_ORIGIN` for production registration links.
 4. MongoDB transaction support and deployed schema indexes.
 5. Any optional OTP limits different from `.env.example` defaults.
 

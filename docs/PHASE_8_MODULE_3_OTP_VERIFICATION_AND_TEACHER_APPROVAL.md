@@ -33,10 +33,10 @@ Defaults and rationale:
 
 | Environment variable | Default per hour | Rationale |
 |---|---:|---|
-| `STUDENT_INVITATION_OTP_SUBJECT_SEND_LIMIT_PER_HOUR` | 3 | Preserves the existing three-send budget across redemptions for one Student/email. |
-| `STUDENT_INVITATION_OTP_IP_SEND_LIMIT_PER_HOUR` | 15 | Allows five independent student flows behind a shared IP at the existing three-send budget each. |
-| `STUDENT_INVITATION_OTP_SUBJECT_FAILURE_LIMIT_PER_HOUR` | 5 | Preserves the existing five-attempt ceiling across resends and redemptions for one Student/email. |
-| `STUDENT_INVITATION_OTP_IP_ATTEMPT_LIMIT_PER_HOUR` | 25 | Allows five independent student flows behind a shared IP at the existing five-attempt ceiling each. |
+| `STUDENT_OTP_SEND_LIMIT_EMAIL` | 3 | Preserves the existing three-send budget across redemptions for one Student/email. |
+| `STUDENT_OTP_SEND_LIMIT_I` | 15 | Allows five independent student flows behind a shared IP at the existing three-send budget each. |
+| `STUDENT_OTP_FAIL_LIMIT_EMAIL` | 5 | Preserves the existing five-attempt ceiling across resends and redemptions for one Student/email. |
+| `STUDENT_OTP_ATTEMPT_LIMIT_IP` | 25 | Allows five independent student flows behind a shared IP at the existing five-attempt ceiling each. |
 
 Values must be positive integers no greater than 100. This cap bounds the per-key event array; expired counter documents are removed asynchronously by MongoDB's TTL monitor after their latest event's window ends. No cleanup job or in-memory per-instance state is needed. Both shared send quotas count requests attempted against the email provider, not confirmed deliveries: a timeout can happen after the provider accepted a message, so releasing that quota could enable duplicate sends and abuse. Failed delivery still clears the challenge and never marks it `sent`. The IP verification quota counts each valid challenge submission; the shared Student/email verification budget retains only incorrect-code attempts.
 

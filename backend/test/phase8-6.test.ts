@@ -260,7 +260,7 @@ test("missing and invalid client IP fail closed before redemption lookup", async
 });
 
 test("invalid rate-limit configuration fails closed before redemption lookup", async (t: TestContext) => {
-    const variable = "STUDENT_INVITATION_OTP_IP_SEND_LIMIT_PER_HOUR";
+    const variable = "STUDENT_OTP_SEND_LIMIT_I";
     const previousValue = process.env[variable];
     process.env[variable] = "0";
     const lookup = t.mock.method(

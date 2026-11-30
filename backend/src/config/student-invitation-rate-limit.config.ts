@@ -29,19 +29,19 @@ export const getStudentInvitationRateLimitConfig =
     (): StudentInvitationRateLimitConfig => ({
         windowMs: ONE_HOUR_MS,
         sendsPerStudentEmail: readLimit(
-            "STUDENT_INVITATION_OTP_SUBJECT_SEND_LIMIT_PER_HOUR",
+            "STUDENT_OTP_SEND_LIMIT_EMAIL",
             3
         ),
         sendsPerIp: readLimit(
-            "STUDENT_INVITATION_OTP_IP_SEND_LIMIT_PER_HOUR",
+            "STUDENT_OTP_SEND_LIMIT_I",
             15
         ),
         verificationFailuresPerStudentEmail: readLimit(
-            "STUDENT_INVITATION_OTP_SUBJECT_FAILURE_LIMIT_PER_HOUR",
+            "STUDENT_OTP_FAIL_LIMIT_EMAIL",
             5
         ),
         verificationAttemptsPerIp: readLimit(
-            "STUDENT_INVITATION_OTP_IP_ATTEMPT_LIMIT_PER_HOUR",
+            "STUDENT_OTP_ATTEMPT_LIMIT_IP",
             25
         ),
     });

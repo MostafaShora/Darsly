@@ -100,7 +100,7 @@ export const sendStudentInvitationEmailService = async (
 
     const origin = registrationUrl
         ? new URL(registrationUrl).origin
-        : process.env.DARSLY_APP_URL?.trim();
+        : process.env.FRONTEND_ORIGIN?.trim();
     let appBaseUrl = origin || "http://localhost:4200";
     try {
         appBaseUrl = new URL(appBaseUrl).origin;
