@@ -8,7 +8,8 @@ import { ConflictException, NotFoundException } from "../utils/app-error";
 import { createPaginationMetadata } from "../utils/pagination";
 import WorkspaceModel from "../models/workspace.model";
 import {
-    resendStudentInvitationEmailProvider,
+    smtpStudentInvitationEmailProvider,
+    logSmtpConfigurationFailure,
     StudentInvitationEmailProvider,
 } from "./student-invitation-email.service";
 import { createStudentInvitationSecretHash, matchesStudentInvitationHash } from "./student-invitation-otp.crypto";
@@ -41,9 +42,16 @@ export const sendStudentInvitationEmailService = async (
     invitationSecret: string,
     registrationUrl: string | undefined,
     provider: StudentInvitationEmailProvider =
-        resendStudentInvitationEmailProvider
+        smtpStudentInvitationEmailProvider,
+    requestId?: string
 ): Promise<SentStudentInvitationEmail> => {
     if (!provider.available) {
+        logSmtpConfigurationFailure(
+            provider,
+            "invitation",
+            requestId,
+            new Error("SMTP environment configuration is incomplete or invalid")
+        );
         throw new ConflictException(
             "Student invitation email delivery is not configured"
         );
@@ -115,7 +123,7 @@ export const sendStudentInvitationEmailService = async (
         workspaceName: workspace.name,
         registrationUrl: url,
         expiresAt: invitation.expiresAt,
-    });
+    }, requestId);
 
     return { delivered: true };
 };

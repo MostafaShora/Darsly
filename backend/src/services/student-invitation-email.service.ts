@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer, { SendMailOptions } from "nodemailer";
 import { emailSchema } from "../validators/auth.validation";
 
 export interface StudentInvitationOtpEmail {
@@ -15,44 +15,216 @@ export interface StudentInvitationEmail {
     expiresAt: Date;
 }
 
+export type StudentEmailOperation = "otp" | "invitation";
+
 export interface StudentInvitationEmailProvider {
     readonly available: boolean;
-    getConfigurationStatus?(): {
-        apiKeyPresent: boolean;
-        senderPresent: boolean;
-        senderValid: boolean;
-        senderDomain?: string;
-    };
-    sendOtpEmail(message: StudentInvitationOtpEmail): Promise<void>;
-    sendInvitationEmail?(message: StudentInvitationEmail): Promise<void>;
+    getConfigurationStatus?(): SmtpConfigurationStatus;
+    sendOtpEmail(
+        message: StudentInvitationOtpEmail,
+        requestId?: string
+    ): Promise<void>;
+    sendInvitationEmail?(
+        message: StudentInvitationEmail,
+        requestId?: string
+    ): Promise<void>;
 }
 
-export class StudentInvitationEmailConfigurationError extends Error {
+export class StudentEmailConfigurationError extends Error {
     constructor(message: string) {
         super(message);
-        this.name = "StudentInvitationEmailConfigurationError";
+        this.name = "StudentEmailConfigurationError";
     }
 }
 
-export class StudentInvitationEmailDeliveryError extends Error {
+export class StudentEmailDeliveryError extends Error {
     constructor() {
-        super("Student verification email delivery failed");
-        this.name = "StudentInvitationEmailDeliveryError";
+        super("Student email delivery failed");
+        this.name = "StudentEmailDeliveryError";
     }
 }
 
-interface ResendEmailPayload {
-    from: string;
-    to: string[];
+interface SmtpEnvironment {
+    SMTP_HOST?: string;
+    SMTP_PORT?: string;
+    SMTP_SECURE?: string;
+    SMTP_USER?: string;
+    SMTP_PASS?: string;
+    SMTP_FROM_EMAIL?: string;
+    SMTP_FROM_NAME?: string;
+}
+
+export interface SmtpTransportOptions {
+    host: string;
+    port: number;
+    secure: boolean;
+    auth: {
+        user: string;
+        pass: string;
+    };
+    connectionTimeout: number;
+    greetingTimeout: number;
+    socketTimeout: number;
+}
+
+export interface SmtpTransport {
+    sendMail(message: SendMailOptions): Promise<unknown>;
+    close?(): void;
+}
+
+export type SmtpTransportFactory = (
+    options: SmtpTransportOptions
+) => SmtpTransport;
+
+export interface SmtpConfigurationStatus {
+    hostPresent: boolean;
+    portValid: boolean;
+    secureValid: boolean;
+    userPresent: boolean;
+    passwordPresent: boolean;
+    senderPresent: boolean;
+    senderValid: boolean;
+    fromNameValid: boolean;
+}
+
+interface SmtpConfiguration {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    password: string;
+    fromEmail: string;
+    fromName: string;
+}
+
+interface EmailContent {
+    to: string;
     subject: string;
     html: string;
     text: string;
 }
 
-const buildStudentInvitationEmail = (
-    message: StudentInvitationEmail,
-    fromEmail: string
-): ResendEmailPayload => {
+const EMAIL_TIMEOUT_MS = 10_000;
+
+const readRequired = (
+    environment: SmtpEnvironment,
+    name: keyof SmtpEnvironment
+): string => {
+    const value = environment[name]?.trim();
+    if (!value) {
+        throw new StudentEmailConfigurationError(
+            `${name} is required for SMTP email delivery`
+        );
+    }
+
+    return value;
+};
+
+const parsePort = (value: string): number => {
+    if (!/^\d+$/.test(value)) {
+        throw new StudentEmailConfigurationError(
+            "SMTP_PORT must be an integer between 1 and 65535"
+        );
+    }
+
+    const port = Number(value);
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+        throw new StudentEmailConfigurationError(
+            "SMTP_PORT must be an integer between 1 and 65535"
+        );
+    }
+
+    return port;
+};
+
+const parseSecure = (value: string): boolean => {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+
+    throw new StudentEmailConfigurationError(
+        "SMTP_SECURE must be either true or false"
+    );
+};
+
+const getSmtpConfiguration = (
+    environment: SmtpEnvironment
+): SmtpConfiguration => {
+    const host = readRequired(environment, "SMTP_HOST");
+    const port = parsePort(readRequired(environment, "SMTP_PORT"));
+    const secure = parseSecure(readRequired(environment, "SMTP_SECURE"));
+    const user = readRequired(environment, "SMTP_USER");
+    const password = readRequired(environment, "SMTP_PASS");
+    const senderValue = readRequired(environment, "SMTP_FROM_EMAIL");
+    const sender = emailSchema.safeParse(senderValue);
+    if (!sender.success) {
+        throw new StudentEmailConfigurationError(
+            "SMTP_FROM_EMAIL must be a valid email address"
+        );
+    }
+
+    const fromName = environment.SMTP_FROM_NAME?.trim() || "Darsly";
+    if (/[\r\n]/.test(fromName) || fromName.length > 100) {
+        throw new StudentEmailConfigurationError(
+            "SMTP_FROM_NAME must be at most 100 characters and cannot contain line breaks"
+        );
+    }
+
+    return {
+        host,
+        port,
+        secure,
+        user,
+        password,
+        fromEmail: sender.data,
+        fromName,
+    };
+};
+
+const getSmtpConfigurationStatus = (
+    environment: SmtpEnvironment
+): SmtpConfigurationStatus => {
+    const port = environment.SMTP_PORT?.trim() ?? "";
+    const secure = environment.SMTP_SECURE?.trim().toLowerCase();
+    const sender = environment.SMTP_FROM_EMAIL?.trim();
+    const fromName = environment.SMTP_FROM_NAME?.trim() || "Darsly";
+
+    return {
+        hostPresent: Boolean(environment.SMTP_HOST?.trim()),
+        portValid:
+            /^\d+$/.test(port) &&
+            Number.isSafeInteger(Number(port)) &&
+            Number(port) >= 1 &&
+            Number(port) <= 65535,
+        secureValid: secure === "true" || secure === "false",
+        userPresent: Boolean(environment.SMTP_USER?.trim()),
+        passwordPresent: Boolean(environment.SMTP_PASS?.trim()),
+        senderPresent: Boolean(sender),
+        senderValid: sender ? emailSchema.safeParse(sender).success : false,
+        fromNameValid:
+            !/[\r\n]/.test(fromName) && fromName.length <= 100,
+    };
+};
+
+const escapeHtml = (value: string): string =>
+    value.replace(/[&<>"']/g, (character) => {
+        switch (character) {
+            case "&":
+                return "&amp;";
+            case "<":
+                return "&lt;";
+            case ">":
+                return "&gt;";
+            case '"':
+                return "&quot;";
+            default:
+                return "&#39;";
+        }
+    });
+
+export const buildStudentInvitationEmail = (
+    message: StudentInvitationEmail
+): Pick<EmailContent, "subject" | "html" | "text"> => {
     const studentName = escapeHtml(message.studentName);
     const workspaceName = escapeHtml(message.workspaceName);
     const registrationUrl = escapeHtml(message.registrationUrl);
@@ -61,8 +233,6 @@ const buildStudentInvitationEmail = (
     );
 
     return {
-        from: `Darsly <${fromEmail}>`,
-        to: [message.recipient],
         subject: "دعوة الانضمام إلى Darsly",
         html: [
             '<div style="font-family:Arial,sans-serif;color:#17211b;line-height:1.8;direction:rtl;text-align:right">',
@@ -84,148 +254,12 @@ const buildStudentInvitationEmail = (
     };
 };
 
-interface ResendEmailResult {
-    id?: string;
-    error?: unknown;
-}
-
-export type ResendEmailSender = (
-    apiKey: string,
-    payload: ResendEmailPayload,
-    signal: AbortSignal
-) => Promise<ResendEmailResult>;
-
-interface ResendEnvironment {
-    RESEND_API_KEY?: string;
-    RESEND_FROM_EMAIL?: string;
-}
-
-const getErrorProperty = (
-    error: unknown,
-    property: string
-): string | number | undefined => {
-    if (typeof error !== "object" || error === null || !(property in error)) {
-        return undefined;
-    }
-
-    const value = (error as Record<string, unknown>)[property];
-    return typeof value === "string" || typeof value === "number"
-        ? value
-        : undefined;
-};
-
-const getSafeErrorMessage = (
-    error: unknown,
-    sensitiveValues: string[]
-): string | undefined => {
-    const message =
-        error instanceof Error
-            ? error.message
-            : getErrorProperty(error, "message");
-    if (typeof message !== "string") {
-        return undefined;
-    }
-
-    let safeMessage = message;
-    for (const sensitiveValue of sensitiveValues) {
-        if (sensitiveValue) {
-            safeMessage = safeMessage
-                .split(sensitiveValue)
-                .join("[redacted]");
-        }
-    }
-
-    return safeMessage
-        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
-        .replace(/\b\d{6}\b/g, "[redacted-code]")
-        .replace(/\b[a-f0-9]{64}\b/gi, "[redacted-token]")
-        .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, "[redacted-token]")
-        .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
-        .slice(0, 500);
-};
-
-const logResendFailure = (
-    stage: "otp" | "invitation",
-    error: unknown,
-    sensitiveValues: string[]
-): void => {
-    const errorName =
-        getErrorProperty(error, "name") ??
-        (error instanceof Error ? error.name : "ResendError");
-    const errorCode =
-        getErrorProperty(error, "code") ??
-        getErrorProperty(error, "errorCode");
-    const errorStatus =
-        getErrorProperty(error, "statusCode") ??
-        getErrorProperty(error, "status");
-    const errorMessage = getSafeErrorMessage(error, sensitiveValues);
-
-    console.error("Resend email delivery failed", {
-        stage,
-        errorName,
-        ...(errorCode !== undefined ? { errorCode } : {}),
-        ...(errorStatus !== undefined ? { errorStatus } : {}),
-        ...(errorMessage ? { errorMessage } : {}),
-    });
-};
-
-const RESEND_REQUEST_TIMEOUT_MS = 10_000;
-
-const getResendConfiguration = (
-    environment: ResendEnvironment
-): { apiKey: string; fromEmail: string } => {
-    const apiKey = environment.RESEND_API_KEY?.trim();
-    if (!apiKey) {
-        throw new StudentInvitationEmailConfigurationError(
-            "RESEND_API_KEY is required for student verification email"
-        );
-    }
-
-    const senderValue = environment.RESEND_FROM_EMAIL?.trim();
-    if (!senderValue) {
-        throw new StudentInvitationEmailConfigurationError(
-            "RESEND_FROM_EMAIL is required for student verification email"
-        );
-    }
-
-    const sender = emailSchema.safeParse(senderValue);
-    if (!sender.success) {
-        throw new StudentInvitationEmailConfigurationError(
-            "RESEND_FROM_EMAIL must be a valid sender email address"
-        );
-    }
-
-    return {
-        apiKey,
-        fromEmail: sender.data,
-    };
-};
-
-const escapeHtml = (value: string): string =>
-    value.replace(/[&<>"']/g, (character) => {
-        switch (character) {
-            case "&":
-                return "&amp;";
-            case "<":
-                return "&lt;";
-            case ">":
-                return "&gt;";
-            case '"':
-                return "&quot;";
-            default:
-                return "&#39;";
-        }
-    });
-
 export const buildStudentInvitationOtpEmail = (
-    message: StudentInvitationOtpEmail,
-    fromEmail: string
-): ResendEmailPayload => {
+    message: StudentInvitationOtpEmail
+): Pick<EmailContent, "subject" | "html" | "text"> => {
     const code = escapeHtml(message.code);
 
     return {
-        from: `Darsly <${fromEmail}>`,
-        to: [message.recipient],
         subject: "Your Darsly verification code",
         html: [
             '<div style="font-family:Arial,sans-serif;color:#17211b;line-height:1.6">',
@@ -246,136 +280,282 @@ export const buildStudentInvitationOtpEmail = (
     };
 };
 
-const sendWithResend: ResendEmailSender = async (
-    apiKey,
-    payload,
-    signal
-) => {
-    const resend = new Resend(apiKey);
-    const { data, error } = await resend.emails.send(payload, { signal });
-    return {
-        id: data?.id,
-        error,
-    };
+const getProperty = (
+    error: unknown,
+    property: string
+): unknown =>
+    typeof error === "object" &&
+    error !== null &&
+    property in error
+        ? (error as Record<string, unknown>)[property]
+        : undefined;
+
+const redactEmail = (value: string): string =>
+    value.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]");
+
+const escapeRegExp = (value: string): string =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const getSafeErrorMessage = (
+    error: unknown,
+    sensitiveValues: string[]
+): string | undefined => {
+    const rawMessage =
+        error instanceof Error
+            ? error.message
+            : getProperty(error, "message");
+    if (typeof rawMessage !== "string") return undefined;
+
+    let message = rawMessage;
+    for (const secret of sensitiveValues) {
+        if (secret) {
+            message = message.replace(
+                new RegExp(escapeRegExp(secret), "gi"),
+                "[redacted]"
+            );
+        }
+    }
+
+    return redactEmail(message)
+        .replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]")
+        .replace(/\b\d{6}\b/g, "[redacted-code]")
+        .replace(/\b[a-f0-9]{64}\b/gi, "[redacted-token]")
+        .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, "[redacted-token]")
+        .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+        .slice(0, 500);
 };
 
-export class ResendStudentInvitationEmailProvider
+const asSafeLabel = (
+    value: unknown,
+    sensitiveValues: string[]
+): string | number | undefined => {
+    if (typeof value === "number") return value;
+    if (typeof value !== "string") return undefined;
+    return getSafeErrorMessage({ message: value }, sensitiveValues);
+};
+
+const logSmtpFailure = (
+    operation: StudentEmailOperation,
+    error: unknown,
+    sensitiveValues: string[],
+    requestId?: string
+): void => {
+    const errorName = asSafeLabel(
+        error instanceof Error ? error.name : getProperty(error, "name"),
+        sensitiveValues
+    );
+    const code = asSafeLabel(getProperty(error, "code"), sensitiveValues);
+    const responseCode = asSafeLabel(
+        getProperty(error, "responseCode"),
+        sensitiveValues
+    );
+    const errorMessage = getSafeErrorMessage(error, sensitiveValues);
+    const smtpResponse = getSafeErrorMessage(
+        { message: getProperty(error, "response") },
+        sensitiveValues
+    );
+
+    console.error("SMTP email delivery failed", {
+        provider: "SMTP",
+        operation,
+        stage: "send",
+        ...(requestId ? { requestId } : {}),
+        ...(errorName ? { errorName } : {}),
+        ...(code !== undefined ? { errorCode: code } : {}),
+        ...(responseCode !== undefined ? { smtpResponseCode: responseCode } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
+        ...(smtpResponse ? { smtpResponse } : {}),
+    });
+};
+
+export const logSmtpConfigurationFailure = (
+    provider: StudentInvitationEmailProvider,
+    operation: StudentEmailOperation,
+    requestId?: string,
+    error?: unknown
+): void => {
+    let status: SmtpConfigurationStatus | undefined;
+    try {
+        status = provider.getConfigurationStatus?.();
+    } catch {
+        status = undefined;
+    }
+
+    const invalidVariables = status
+        ? Object.entries({
+              SMTP_HOST: status.hostPresent,
+              SMTP_PORT: status.portValid,
+              SMTP_SECURE: status.secureValid,
+              SMTP_USER: status.userPresent,
+              SMTP_PASS: status.passwordPresent,
+              SMTP_FROM_EMAIL: status.senderPresent && status.senderValid,
+              SMTP_FROM_NAME: status.fromNameValid,
+          })
+              .filter(([, valid]) => !valid)
+              .map(([name]) => name)
+        : undefined;
+
+    console.error("SMTP email configuration unavailable", {
+        provider: "SMTP",
+        operation,
+        stage: "configuration",
+        ...(requestId ? { requestId } : {}),
+        ...(status ? { configuration: status } : { diagnosticAvailable: false }),
+        ...(invalidVariables?.length ? { invalidVariables } : {}),
+        ...(error instanceof Error ? { errorName: error.name } : {}),
+    });
+};
+
+const createSmtpTransport: SmtpTransportFactory = (options) =>
+    nodemailer.createTransport(options);
+
+export class SmtpStudentInvitationEmailProvider
     implements StudentInvitationEmailProvider
 {
+    private cachedConfigurationKey: string | undefined;
+    private cachedTransport: SmtpTransport | undefined;
+
     constructor(
-        private readonly sendEmail: ResendEmailSender = sendWithResend,
-        private readonly getEnvironment: () => ResendEnvironment = () =>
+        private readonly createTransport: SmtpTransportFactory =
+            createSmtpTransport,
+        private readonly getEnvironment: () => SmtpEnvironment = () =>
             process.env
     ) {}
 
     get available(): boolean {
         try {
-            getResendConfiguration(this.getEnvironment());
+            getSmtpConfiguration(this.getEnvironment());
             return true;
         } catch {
             return false;
         }
     }
 
-    getConfigurationStatus(): {
-        apiKeyPresent: boolean;
-        senderPresent: boolean;
-        senderValid: boolean;
-        senderDomain?: string;
-    } {
-        const environment = this.getEnvironment();
-        const apiKeyPresent = Boolean(environment.RESEND_API_KEY?.trim());
-        const senderValue = environment.RESEND_FROM_EMAIL?.trim();
-        const senderPresent = Boolean(senderValue);
-        const sender = senderValue
-            ? emailSchema.safeParse(senderValue)
-            : undefined;
-
-        return {
-            apiKeyPresent,
-            senderPresent,
-            senderValid: sender?.success ?? false,
-            ...(sender?.success
-                ? { senderDomain: sender.data.split("@")[1] }
-                : {}),
-        };
+    getConfigurationStatus(): SmtpConfigurationStatus {
+        return getSmtpConfigurationStatus(this.getEnvironment());
     }
 
-    async sendOtpEmail(message: StudentInvitationOtpEmail): Promise<void> {
-        const { apiKey, fromEmail } = getResendConfiguration(
-            this.getEnvironment()
-        );
-        const payload = buildStudentInvitationOtpEmail(message, fromEmail);
+    private getTransport(
+        configuration: SmtpConfiguration
+    ): SmtpTransport {
+        const key = JSON.stringify(configuration);
+        if (this.cachedTransport && this.cachedConfigurationKey === key) {
+            return this.cachedTransport;
+        }
 
+        this.cachedTransport?.close?.();
+        this.cachedTransport = this.createTransport({
+            host: configuration.host,
+            port: configuration.port,
+            secure: configuration.secure,
+            auth: {
+                user: configuration.user,
+                pass: configuration.password,
+            },
+            connectionTimeout: EMAIL_TIMEOUT_MS,
+            greetingTimeout: EMAIL_TIMEOUT_MS,
+            socketTimeout: EMAIL_TIMEOUT_MS,
+        });
+        this.cachedConfigurationKey = key;
+        return this.cachedTransport;
+    }
+
+    private async send(
+        operation: StudentEmailOperation,
+        message: EmailContent,
+        sensitiveValues: string[],
+        requestId?: string
+    ): Promise<void> {
+        const configuration = getSmtpConfiguration(this.getEnvironment());
         try {
-            const result = await this.sendEmail(
-                apiKey,
-                payload,
-                AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS)
-            );
-            if (result.error || !result.id) {
-                logResendFailure(
-                    "otp",
-                    result.error ?? new Error("Resend response did not include a message ID"),
-                    [apiKey, fromEmail, message.recipient, message.code]
+            const result = await this.getTransport(configuration).sendMail({
+                from: {
+                    name: configuration.fromName,
+                    address: configuration.fromEmail,
+                },
+                to: message.to,
+                subject: message.subject,
+                html: message.html,
+                text: message.text,
+            });
+            const acceptedRecipients = getProperty(result, "accepted");
+            const rejectedRecipients = getProperty(result, "rejected");
+            const wasAccepted =
+                Array.isArray(acceptedRecipients) &&
+                acceptedRecipients.some((accepted) => {
+                    if (typeof accepted === "string") {
+                        return accepted.toLowerCase() === message.to.toLowerCase();
+                    }
+                    return (
+                        typeof accepted === "object" &&
+                        accepted !== null &&
+                        "address" in accepted &&
+                        typeof accepted.address === "string" &&
+                        accepted.address.toLowerCase() === message.to.toLowerCase()
+                    );
+                });
+            const wasRejected =
+                Array.isArray(rejectedRecipients) &&
+                rejectedRecipients.some((rejected) =>
+                    String(rejected).toLowerCase().includes(message.to.toLowerCase())
                 );
-                throw new StudentInvitationEmailDeliveryError();
+            if (!wasAccepted || wasRejected) {
+                throw Object.assign(
+                    new Error("SMTP server did not accept the recipient"),
+                    { code: "EENVELOPE" }
+                );
             }
         } catch (error) {
-            if (!(error instanceof StudentInvitationEmailDeliveryError)) {
-                logResendFailure("otp", error, [
-                    apiKey,
-                    fromEmail,
-                    message.recipient,
-                    message.code,
-                ]);
-            }
-            throw new StudentInvitationEmailDeliveryError();
+            logSmtpFailure(
+                operation,
+                error,
+                [
+                    configuration.user,
+                    configuration.password,
+                    configuration.fromEmail,
+                    ...sensitiveValues,
+                ],
+                requestId
+            );
+            throw new StudentEmailDeliveryError();
         }
     }
 
-    async sendInvitationEmail(message: StudentInvitationEmail): Promise<void> {
-        const { apiKey, fromEmail } = getResendConfiguration(
-            this.getEnvironment()
+    async sendOtpEmail(
+        message: StudentInvitationOtpEmail,
+        requestId?: string
+    ): Promise<void> {
+        await this.send(
+            "otp",
+            {
+                to: message.recipient,
+                ...buildStudentInvitationOtpEmail(message),
+            },
+            [message.recipient, message.code],
+            requestId
         );
-        const payload = buildStudentInvitationEmail(message, fromEmail);
+    }
 
-        try {
-            const result = await this.sendEmail(
-                apiKey,
-                payload,
-                AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS)
-            );
-            if (result.error || !result.id) {
-                logResendFailure(
-                    "invitation",
-                    result.error ?? new Error("Resend response did not include a message ID"),
-                    [
-                        apiKey,
-                        fromEmail,
-                        message.recipient,
-                        message.studentName,
-                        message.workspaceName,
-                        message.registrationUrl,
-                    ]
-                );
-                throw new StudentInvitationEmailDeliveryError();
-            }
-        } catch (error) {
-            if (!(error instanceof StudentInvitationEmailDeliveryError)) {
-                logResendFailure("invitation", error, [
-                    apiKey,
-                    fromEmail,
-                    message.recipient,
-                    message.studentName,
-                    message.workspaceName,
-                    message.registrationUrl,
-                ]);
-            }
-            throw new StudentInvitationEmailDeliveryError();
-        }
+    async sendInvitationEmail(
+        message: StudentInvitationEmail,
+        requestId?: string
+    ): Promise<void> {
+        await this.send(
+            "invitation",
+            {
+                to: message.recipient,
+                ...buildStudentInvitationEmail(message),
+            },
+            [
+                message.recipient,
+                message.studentName,
+                message.workspaceName,
+                message.registrationUrl,
+            ],
+            requestId
+        );
     }
 }
 
-export const resendStudentInvitationEmailProvider: StudentInvitationEmailProvider =
-    new ResendStudentInvitationEmailProvider();
+export const smtpStudentInvitationEmailProvider: StudentInvitationEmailProvider =
+    new SmtpStudentInvitationEmailProvider();

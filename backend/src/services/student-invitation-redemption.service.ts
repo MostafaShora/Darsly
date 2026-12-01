@@ -35,8 +35,9 @@ import {
     StudentInvitationRateLimitReservation,
 } from "./student-invitation-rate-limit.service";
 import {
+    logSmtpConfigurationFailure,
     StudentInvitationEmailProvider,
-    resendStudentInvitationEmailProvider,
+    smtpStudentInvitationEmailProvider,
 } from "./student-invitation-email.service";
 
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -264,30 +265,20 @@ export const requestStudentInvitationOtpService = async (
     claimToken: string,
     clientIp: string | undefined,
     provider: StudentInvitationEmailProvider =
-        resendStudentInvitationEmailProvider,
+        smtpStudentInvitationEmailProvider,
     now: Date = new Date(),
     limiter: StudentInvitationRateLimiter = mongoStudentInvitationRateLimiter,
     requestId?: string
 ): Promise<void> => {
     if (!provider.available) {
-        let configurationStatus: ReturnType<
-            NonNullable<
-                StudentInvitationEmailProvider["getConfigurationStatus"]
-            >
-        > | undefined;
-        try {
-            configurationStatus = provider.getConfigurationStatus?.();
-        } catch {
-            configurationStatus = undefined;
-        }
-        console.error("Student verification email configuration unavailable", {
-            stage: "configuration",
-            redemptionId,
-            ...(requestId ? { requestId } : {}),
-            ...(configurationStatus ?? { diagnosticAvailable: false }),
-        });
+        logSmtpConfigurationFailure(
+            provider,
+            "otp",
+            requestId,
+            new Error("SMTP environment configuration is incomplete or invalid")
+        );
         throw new ServiceUnavailableException(
-            "Student email delivery configuration is incomplete or invalid. Check RESEND_API_KEY and RESEND_FROM_EMAIL."
+            "Student email delivery configuration is incomplete or invalid. Check the SMTP environment variables."
         );
     }
 
@@ -404,14 +395,18 @@ export const requestStudentInvitationOtpService = async (
 
     const challengeVersion = reserved.otpChallengeVersion;
     try {
-        await provider.sendOtpEmail({
-            recipient,
-            code: otp,
-            expiresAt,
-        });
+        await provider.sendOtpEmail(
+            {
+                recipient,
+                code: otp,
+                expiresAt,
+            },
+            requestId
+        );
     } catch (error) {
-        console.error("Student invitation OTP delivery failed", {
-            stage: "resend_delivery",
+        console.error("Student invitation OTP SMTP delivery failed", {
+            provider: "SMTP",
+            stage: "smtp_delivery",
             redemptionId,
             ...(requestId ? { requestId } : {}),
             errorName:

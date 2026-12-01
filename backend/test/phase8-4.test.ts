@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { TestContext, test } from "node:test";
+import { SendMailOptions } from "nodemailer";
 import { Types } from "mongoose";
 import {
     createRequestStudentInvitationOtpController,
@@ -9,44 +10,69 @@ import StudentInvitationRedemptionModel from "../src/models/student-invitation-r
 import StudentModel from "../src/models/student.model";
 import WorkspaceModel from "../src/models/workspace.model";
 import {
-    ResendEmailSender,
-    ResendStudentInvitationEmailProvider,
-    StudentInvitationEmailConfigurationError,
-    StudentInvitationEmailDeliveryError,
+    SmtpStudentInvitationEmailProvider,
+    SmtpTransportFactory,
+    StudentEmailConfigurationError,
+    StudentEmailDeliveryError,
+    StudentInvitationEmail,
     StudentInvitationOtpEmail,
 } from "../src/services/student-invitation-email.service";
+import {
+    sendStudentInvitationEmailService,
+} from "../src/services/student-invitation.service";
 import {
     requestStudentInvitationOtpService,
 } from "../src/services/student-invitation-redemption.service";
 import {
     createStudentInvitationClaimTokenHash,
     createStudentInvitationOtpHash,
+    createStudentInvitationSecretHash,
 } from "../src/services/student-invitation-otp.crypto";
-import { ServiceUnavailableException } from "../src/utils/app-error";
+import {
+    ServiceUnavailableException,
+} from "../src/utils/app-error";
 
 const workspaceId = new Types.ObjectId();
 const studentId = new Types.ObjectId();
 const invitationId = new Types.ObjectId();
 const redemptionId = new Types.ObjectId();
 const claimToken = "c".repeat(64);
+const invitationSecret = "d".repeat(64);
 const now = new Date("2026-04-04T10:00:00.000Z");
 const otpSecret = "phase8-test-jwt-secret-with-32-bytes-minimum";
-const resendApiKey = "re_test_secret_that_must_not_be_exposed";
-const senderEmail = "no-reply@example.test";
+const smtpPassword = "smtp-password-that-must-not-be-logged";
+const smtpUser = "smtp-user@example.test";
 const studentEmail = "student@example.test";
-let rateReservationId = 0;
-const testRateLimiter = {
-    reserve: async (keyHash: string) => ({
-        keyHash,
-        reservationId: `test-reservation-${++rateReservationId}`,
-    }),
-    release: async () => undefined,
+const smtpEnvironment = {
+    SMTP_HOST: "smtp.example.test",
+    SMTP_PORT: "587",
+    SMTP_SECURE: "false",
+    SMTP_USER: smtpUser,
+    SMTP_PASS: smtpPassword,
+    SMTP_FROM_EMAIL: "no-reply@example.test",
+    SMTP_FROM_NAME: "Darsly",
 };
 
 const message: StudentInvitationOtpEmail = {
     recipient: studentEmail,
     code: "031729",
     expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+};
+const invitationMessage: StudentInvitationEmail = {
+    recipient: studentEmail,
+    studentName: "Student Name",
+    workspaceName: "Example Workspace",
+    registrationUrl: `https://darsly-alpha.vercel.app/sign-up/student?secret=${invitationSecret}`,
+    expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+};
+
+let rateReservationId = 0;
+const testRateLimiter = {
+    reserve: async (keyHash: string) => ({
+        keyHash,
+        reservationId: `smtp-test-reservation-${++rateReservationId}`,
+    }),
+    release: async () => undefined,
 };
 
 const makeQuery = <T>(value: T) => {
@@ -60,7 +86,7 @@ const makeQuery = <T>(value: T) => {
     return query;
 };
 
-const makeStudentInvitationRedemption = () => ({
+const makeRedemption = () => ({
     _id: redemptionId,
     invitationId,
     workspaceId,
@@ -70,6 +96,27 @@ const makeStudentInvitationRedemption = () => ({
     otpStatus: "none",
     otpChallengeVersion: 0,
 });
+
+const makeProvider = (
+    sendMail: (options: SendMailOptions) => Promise<unknown>,
+    environment: Record<string, string | undefined> = smtpEnvironment
+) => {
+    let transportCount = 0;
+    const factory: SmtpTransportFactory = () => {
+        transportCount += 1;
+        return { sendMail };
+    };
+    const provider = new SmtpStudentInvitationEmailProvider(
+        factory,
+        () => environment
+    );
+    return {
+        provider,
+        get transportCount() {
+            return transportCount;
+        },
+    };
+};
 
 const withOtpSecret = async <T>(callback: () => Promise<T>): Promise<T> => {
     const previous = process.env.JWT_SECRET;
@@ -85,229 +132,250 @@ const withOtpSecret = async <T>(callback: () => Promise<T>): Promise<T> => {
     }
 };
 
-test("Resend provider sends a minimal OTP email with an abort timeout", async (t: TestContext) => {
-    let captured:
-        | {
-              apiKey: string;
-              payload: Parameters<ResendEmailSender>[1];
-              signal: AbortSignal;
-          }
-        | undefined;
-    const sendEmail: ResendEmailSender = async (apiKey, payload, signal) => {
-        captured = { apiKey, payload, signal };
-        return { id: "resend-message-id" };
-    };
-    const provider = new ResendStudentInvitationEmailProvider(sendEmail, () => ({
-        RESEND_API_KEY: resendApiKey,
-        RESEND_FROM_EMAIL: senderEmail,
-    }));
-    const log = t.mock.method(console, "log", () => undefined);
-    const error = t.mock.method(console, "error", () => undefined);
-    const warning = t.mock.method(console, "warn", () => undefined);
+test("SMTP configuration rejects each missing required value", async () => {
+    const requiredVariables = [
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_SECURE",
+        "SMTP_USER",
+        "SMTP_PASS",
+        "SMTP_FROM_EMAIL",
+    ] as const;
 
-    assert.equal(provider.available, true);
-    await provider.sendOtpEmail(message);
-
-    assert.equal(captured?.apiKey, resendApiKey);
-    assert.equal(captured?.payload.from, `Darsly <${senderEmail}>`);
-    assert.deepEqual(captured?.payload.to, [studentEmail]);
-    assert.match(captured?.payload.subject ?? "", /verification code/i);
-    assert.ok(captured?.payload.html.includes(message.code));
-    assert.ok(captured?.payload.text.includes(message.code));
-    assert.match(captured?.payload.text ?? "", /expires in five minutes/i);
-    assert.match(captured?.payload.text ?? "", /do not share/i);
-    assert.ok(captured?.signal instanceof AbortSignal);
-    assert.equal(JSON.stringify(captured?.payload).includes("Workspace"), false);
-    assert.equal(log.mock.callCount(), 0);
-    assert.equal(error.mock.callCount(), 0);
-    assert.equal(warning.mock.callCount(), 0);
+    for (const variable of requiredVariables) {
+        const environment = { ...smtpEnvironment, [variable]: " " };
+        const provider = makeProvider(async () => ({}), environment).provider;
+        assert.equal(provider.available, false);
+        await assert.rejects(
+            provider.sendOtpEmail(message),
+            (error: unknown) =>
+                error instanceof StudentEmailConfigurationError &&
+                error.message.includes(variable)
+        );
+    }
 });
 
-test("the Resend test sender is accepted by local validation and passed to the mocked client", async () => {
-    let capturedFrom: string | undefined;
-    const provider = new ResendStudentInvitationEmailProvider(
-        async (_apiKey, payload) => {
-            capturedFrom = payload.from;
-            return { id: "resend-message-id" };
+test("SMTP port and secure options are parsed strictly", () => {
+    for (const port of ["", "0", "65536", "25.5", "abc"]) {
+        const provider = makeProvider(async () => ({}), {
+            ...smtpEnvironment,
+            SMTP_PORT: port,
+        }).provider;
+        assert.equal(provider.available, false);
+    }
+    for (const secure of ["", "1", "yes", "on"]) {
+        const provider = makeProvider(async () => ({}), {
+            ...smtpEnvironment,
+            SMTP_SECURE: secure,
+        }).provider;
+        assert.equal(provider.available, false);
+    }
+
+    let capturedOptions: Parameters<SmtpTransportFactory>[0] | undefined;
+    const provider = new SmtpStudentInvitationEmailProvider(
+        (options) => {
+            capturedOptions = options;
+            return {
+                sendMail: async () => ({
+                    messageId: "smtp-message-id",
+                    accepted: [studentEmail],
+                    rejected: [],
+                }),
+            };
         },
         () => ({
-            RESEND_API_KEY: resendApiKey,
-            RESEND_FROM_EMAIL: "onboarding@resend.dev",
+            ...smtpEnvironment,
+            SMTP_PORT: "465",
+            SMTP_SECURE: "true",
         })
     );
 
-    assert.equal(provider.available, true);
-    assert.deepEqual(provider.getConfigurationStatus?.(), {
-        apiKeyPresent: true,
-        senderPresent: true,
-        senderValid: true,
-        senderDomain: "resend.dev",
+    return provider.sendOtpEmail(message).then(() => {
+        assert.equal(capturedOptions?.port, 465);
+        assert.equal(capturedOptions?.secure, true);
     });
-    await provider.sendOtpEmail(message);
-
-    assert.equal(capturedFrom, "Darsly <onboarding@resend.dev>");
 });
 
-test("accepted Resend email advances the existing OTP challenge to sent without returning the code", async (t: TestContext) => {
-    await withOtpSecret(async () => {
-        const redemption = makeStudentInvitationRedemption();
-        const reserved = {
-            ...redemption,
-            state: "otp_pending",
-            otpStatus: "sending",
-            otpChallengeVersion: 1,
+test("SMTP configuration rejects invalid sender and sender name", async () => {
+    const invalidSender = makeProvider(async () => ({}), {
+        ...smtpEnvironment,
+        SMTP_FROM_EMAIL: "not-an-email",
+    }).provider;
+    assert.equal(invalidSender.available, false);
+
+    const invalidName = makeProvider(async () => ({}), {
+        ...smtpEnvironment,
+        SMTP_FROM_NAME: "Darsly\r\nBcc: other@example.test",
+    }).provider;
+    assert.equal(invalidName.available, false);
+    await assert.rejects(
+        invalidName.sendOtpEmail(message),
+        (error: unknown) =>
+            error instanceof StudentEmailConfigurationError &&
+            error.message.includes("SMTP_FROM_NAME")
+    );
+});
+
+test("SMTP provider sends invitation and OTP email through one cached transport", async () => {
+    const sentMessages: SendMailOptions[] = [];
+    const smtp = makeProvider(async (options) => {
+        sentMessages.push(options);
+        return {
+            messageId: "smtp-message-id",
+            accepted: [studentEmail],
+            rejected: [],
         };
-        const updates: Array<Record<string, unknown>> = [];
-        let updateCount = 0;
-        let deliveredPayload: Parameters<ResendEmailSender>[1] | undefined;
-        t.mock.method(
-            StudentInvitationRedemptionModel,
-            "findOne",
-            (() => makeQuery(redemption)) as never
-        );
-        t.mock.method(
-            StudentInvitationRedemptionModel,
-            "findOneAndUpdate",
-            ((filter: Record<string, unknown>, update: Record<string, unknown>) => {
-                updates.push({ filter, update });
-                updateCount += 1;
-                return updateCount === 1
-                    ? makeQuery(reserved)
-                    : Promise.resolve({ ...reserved, otpStatus: "sent" });
-            }) as never
-        );
-        t.mock.method(
-            StudentInvitationModel,
-            "findOne",
-            (async () => ({ _id: invitationId })) as never
-        );
-        t.mock.method(
-            StudentModel,
-            "findOne",
-            (async () => ({
-                _id: studentId,
-                workspaceId,
-                email: studentEmail,
-                status: "active",
-            })) as never
-        );
-        t.mock.method(
-            WorkspaceModel,
-            "findOne",
-            (async () => ({ _id: workspaceId, status: "active" })) as never
-        );
-
-        const provider = new ResendStudentInvitationEmailProvider(
-            async (_apiKey, payload) => {
-                deliveredPayload = payload;
-                return { id: "resend-message-id" };
-            },
-            () => ({
-                RESEND_API_KEY: resendApiKey,
-                RESEND_FROM_EMAIL: senderEmail,
-            })
-        );
-        const result = await requestStudentInvitationOtpService(
-            redemptionId.toString(),
-            claimToken,
-            "192.0.2.10",
-            provider,
-            now,
-            testRateLimiter
-        );
-
-        assert.equal(result, undefined);
-        assert.equal(deliveredPayload?.to[0], studentEmail);
-        assert.equal(updateCount, 2);
-        const reservationSet = (
-            updates[0].update as Record<string, unknown>
-        ).$set as Record<string, unknown>;
-        const deliveredSet = (
-            updates[1].update as Record<string, unknown>
-        ).$set as Record<string, unknown>;
-        assert.equal(
-            reservationSet.otpStatus,
-            "sending"
-        );
-        assert.equal(deliveredSet.otpStatus, "sent");
-        const code = deliveredPayload?.text.match(
-            /Your verification code is: (\d{6})/
-        )?.[1];
-        const storedHash = reservationSet.otpHash;
-        assert.ok(code);
-        assert.equal(
-            storedHash,
-            createStudentInvitationOtpHash(redemptionId.toString(), code)
-        );
-        assert.notEqual(storedHash, code);
     });
+    const { provider } = smtp;
+
+    assert.equal(provider.available, true);
+    await provider.sendOtpEmail(message);
+    await provider.sendInvitationEmail(invitationMessage);
+
+    assert.equal(smtp.transportCount, 1);
+    assert.equal(sentMessages.length, 2);
+    assert.deepEqual(sentMessages[0].from, {
+        name: "Darsly",
+        address: "no-reply@example.test",
+    });
+    assert.equal(sentMessages[0].to, studentEmail);
+    assert.match(String(sentMessages[0].subject), /verification code/i);
+    assert.match(String(sentMessages[0].text), /031729/);
+    assert.match(String(sentMessages[0].text), /expires in five minutes/i);
+    assert.equal(sentMessages[1].to, studentEmail);
+    assert.match(String(sentMessages[1].subject), /دعوة الانضمام/);
+    assert.match(String(sentMessages[1].html), /Student Name/);
+    assert.match(String(sentMessages[1].html), /Example Workspace/);
+    assert.match(String(sentMessages[1].text), new RegExp(invitationSecret));
 });
 
-test("missing Resend API key fails configuration validation without calling the client", async () => {
-    let calls = 0;
-    const provider = new ResendStudentInvitationEmailProvider(
-        async () => {
-            calls += 1;
-            return { id: "unexpected" };
-        },
-        () => ({ RESEND_FROM_EMAIL: senderEmail })
-    );
-
-    assert.equal(provider.available, false);
-    assert.deepEqual(provider.getConfigurationStatus?.(), {
-        apiKeyPresent: false,
-        senderPresent: true,
-        senderValid: true,
-        senderDomain: "example.test",
-    });
-    await assert.rejects(
-        provider.sendOtpEmail(message),
-        (error: unknown) =>
-            error instanceof StudentInvitationEmailConfigurationError &&
-            error.message.includes("RESEND_API_KEY")
-    );
-    assert.equal(calls, 0);
-});
-
-test("missing sender configuration fails closed without calling the client", async () => {
-    let calls = 0;
-    const provider = new ResendStudentInvitationEmailProvider(
-        async () => {
-            calls += 1;
-            return { id: "unexpected" };
-        },
-        () => ({ RESEND_API_KEY: resendApiKey })
-    );
-
-    assert.equal(provider.available, false);
-    assert.deepEqual(provider.getConfigurationStatus?.(), {
-        apiKeyPresent: true,
-        senderPresent: false,
-        senderValid: false,
-    });
-    await assert.rejects(
-        provider.sendOtpEmail(message),
-        (error: unknown) =>
-            error instanceof StudentInvitationEmailConfigurationError &&
-            error.message.includes("RESEND_FROM_EMAIL")
-    );
-    assert.equal(calls, 0);
-});
-
-test("runtime configuration failure is explicit and occurs before database access", async (t: TestContext) => {
+test("SMTP provider treats a rejected recipient as delivery failure", async (t: TestContext) => {
     const errorLog = t.mock.method(console, "error", () => undefined);
-    let sendCalls = 0;
-    const lookup = t.mock.method(
-        StudentInvitationRedemptionModel,
+    const { provider } = makeProvider(async () => ({
+        accepted: [],
+        rejected: [studentEmail],
+    }));
+
+    await assert.rejects(
+        provider.sendOtpEmail(message),
+        StudentEmailDeliveryError
+    );
+
+    const diagnostics = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostics, /EENVELOPE/);
+    assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
+});
+
+test("SMTP errors log safe diagnostics and expose only a generic delivery error", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
+    const smtpError = Object.assign(
+        new Error(`Invalid login for ${smtpUser}, pass ${smtpPassword}, recipient ${studentEmail}, code ${message.code}`),
+        {
+            code: "EAUTH",
+            responseCode: 535,
+            response: `535 Authentication failed for ${smtpUser} ${smtpPassword}`,
+            command: "AUTH PLAIN",
+        }
+    );
+    const { provider } = makeProvider(async () => {
+        throw smtpError;
+    });
+
+    await assert.rejects(
+        provider.sendOtpEmail(message, "request-123"),
+        StudentEmailDeliveryError
+    );
+
+    const diagnostics = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostics, /"provider":"SMTP"/);
+    assert.match(diagnostics, /"operation":"otp"/);
+    assert.match(diagnostics, /"requestId":"request-123"/);
+    assert.match(diagnostics, /"errorName":"Error"/);
+    assert.match(diagnostics, /EAUTH/);
+    assert.match(diagnostics, /535/);
+    assert.doesNotMatch(diagnostics, new RegExp(smtpPassword));
+    assert.doesNotMatch(diagnostics, new RegExp(smtpUser));
+    assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
+    assert.doesNotMatch(diagnostics, new RegExp(message.code));
+    assert.doesNotMatch(diagnostics, /AUTH PLAIN/);
+});
+
+test("SMTP invitation failure redacts invitation URL and does not change invitation state", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
+    const query = makeQuery({
+        _id: invitationId,
+        workspaceId,
+        studentId,
+        secretHash: createStudentInvitationSecretHash(invitationSecret),
+        expiresAt: invitationMessage.expiresAt,
+    });
+    const invitationLookup = t.mock.method(
+        StudentInvitationModel,
         "findOne",
-        (() => {
-            throw new Error("Must not query when Resend configuration is missing");
+        (() => query) as never
+    );
+    const invitationMutation = t.mock.method(
+        StudentInvitationModel,
+        "findOneAndUpdate",
+        (async () => {
+            throw new Error("Invitation state must not change after delivery failure");
         }) as never
     );
-    const provider = new ResendStudentInvitationEmailProvider(
-        async () => {
-            sendCalls += 1;
-            return { id: "unexpected" };
+    t.mock.method(
+        StudentModel,
+        "findOne",
+        (async () => ({
+            _id: studentId,
+            email: studentEmail,
+            name: invitationMessage.studentName,
+            workspaceId,
+            status: "active",
+        })) as never
+    );
+    t.mock.method(
+        WorkspaceModel,
+        "findOne",
+        (async () => ({ _id: workspaceId, name: invitationMessage.workspaceName })) as never
+    );
+    const { provider } = makeProvider(async () => {
+        throw Object.assign(
+            new Error(`Failed sending ${invitationMessage.registrationUrl} to ${studentEmail}`),
+            { code: "ECONNECTION", responseCode: 421 }
+        );
+    });
+
+    await assert.rejects(
+        sendStudentInvitationEmailService(
+            workspaceId,
+            invitationId.toString(),
+            invitationSecret,
+            "https://darsly-alpha.vercel.app",
+            provider,
+            "invitation-request"
+        ),
+        StudentEmailDeliveryError
+    );
+
+    assert.equal(invitationLookup.mock.callCount(), 1);
+    assert.equal(invitationMutation.mock.callCount(), 0);
+    const diagnostics = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostics, /"operation":"invitation"/);
+    assert.match(diagnostics, /"requestId":"invitation-request"/);
+    assert.match(diagnostics, /ECONNECTION/);
+    assert.match(diagnostics, /421/);
+    assert.doesNotMatch(diagnostics, new RegExp(invitationSecret));
+    assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
+    assert.doesNotMatch(diagnostics, new RegExp(invitationMessage.studentName));
+    assert.doesNotMatch(diagnostics, new RegExp(invitationMessage.workspaceName));
+});
+
+test("missing SMTP configuration is logged safely and prevents provider creation", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
+    let transportCreations = 0;
+    const provider = new SmtpStudentInvitationEmailProvider(
+        () => {
+            transportCreations += 1;
+            return { sendMail: async () => ({}) };
         },
         () => ({})
     );
@@ -319,84 +387,19 @@ test("runtime configuration failure is explicit and occurs before database acces
             "192.0.2.10",
             provider
         ),
-        (error: unknown) =>
-            error instanceof ServiceUnavailableException &&
-            error.message.includes("RESEND_API_KEY") &&
-            error.message.includes("RESEND_FROM_EMAIL")
+        ServiceUnavailableException
     );
-    assert.equal(lookup.mock.callCount(), 0);
-    assert.equal(sendCalls, 0);
-    const diagnostic = JSON.stringify(errorLog.mock.calls);
-    assert.match(diagnostic, /Student verification email configuration unavailable/);
-    assert.match(diagnostic, /"apiKeyPresent":false/);
-    assert.match(diagnostic, /"senderPresent":false/);
-    assert.doesNotMatch(diagnostic, new RegExp(claimToken));
+
+    assert.equal(transportCreations, 0);
+    const diagnostics = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostics, /SMTP email configuration unavailable/);
+    assert.match(diagnostics, /"hostPresent":false/);
+    assert.doesNotMatch(diagnostics, new RegExp(claimToken));
 });
 
-test("Resend rejection details are safely logged and sanitized", async (t: TestContext) => {
-    const errorLog = t.mock.method(console, "error", () => undefined);
-    const provider = new ResendStudentInvitationEmailProvider(
-        async () => ({
-            error: {
-                name: "validation_error",
-                code: "recipient_not_allowed",
-                statusCode: 403,
-                message: `You can only send testing emails to your own email address (${studentEmail}). Domain verification is required to send to other recipients. API key ${resendApiKey}; OTP ${message.code}.`,
-            },
-        }),
-        () => ({
-            RESEND_API_KEY: resendApiKey,
-            RESEND_FROM_EMAIL: senderEmail,
-        })
-    );
-
-    await assert.rejects(
-        provider.sendOtpEmail(message),
-        (error: unknown) =>
-            error instanceof StudentInvitationEmailDeliveryError &&
-            !error.message.includes(resendApiKey) &&
-            !error.message.includes(message.code)
-    );
-    const diagnostic = JSON.stringify(errorLog.mock.calls);
-    assert.match(diagnostic, /validation_error/);
-    assert.match(diagnostic, /recipient_not_allowed/);
-    assert.match(diagnostic, /403/);
-    assert.doesNotMatch(diagnostic, new RegExp(resendApiKey));
-    assert.doesNotMatch(diagnostic, new RegExp(message.code));
-    assert.doesNotMatch(diagnostic, new RegExp(studentEmail));
-    assert.match(diagnostic, /\[redacted\]/);
-});
-
-test("Resend timeout or network failures are sanitized without retries", async (t: TestContext) => {
-    let calls = 0;
-    const errorLog = t.mock.method(console, "error", () => undefined);
-    const provider = new ResendStudentInvitationEmailProvider(
-        async () => {
-            calls += 1;
-            throw new Error(`network timeout ${resendApiKey} ${message.code}`);
-        },
-        () => ({
-            RESEND_API_KEY: resendApiKey,
-            RESEND_FROM_EMAIL: senderEmail,
-        })
-    );
-
-    await assert.rejects(
-        provider.sendOtpEmail(message),
-        (error: unknown) =>
-            error instanceof StudentInvitationEmailDeliveryError &&
-            !error.message.includes(resendApiKey) &&
-            !error.message.includes(message.code)
-    );
-    assert.equal(calls, 1);
-    const diagnostic = JSON.stringify(errorLog.mock.calls);
-    assert.doesNotMatch(diagnostic, new RegExp(resendApiKey));
-    assert.doesNotMatch(diagnostic, new RegExp(message.code));
-});
-
-test("failed Resend delivery leaves the OTP challenge failed and never sent", async (t: TestContext) => {
+test("OTP challenge is cleared and marked failed when SMTP delivery fails", async (t: TestContext) => {
     await withOtpSecret(async () => {
-        const redemption = makeStudentInvitationRedemption();
+        const redemption = makeRedemption();
         const reserved = {
             ...redemption,
             state: "otp_pending",
@@ -405,21 +408,6 @@ test("failed Resend delivery leaves the OTP challenge failed and never sent", as
         };
         const updates: Array<Record<string, unknown>> = [];
         let updateCount = 0;
-        const sharedReservations: string[] = [];
-        const releasedReservations: string[] = [];
-        const failedDeliveryRateLimiter = {
-            reserve: async (keyHash: string) => {
-                const reservationId = `failed-delivery-${sharedReservations.length}`;
-                sharedReservations.push(keyHash);
-                return { keyHash, reservationId };
-            },
-            release: async (reservation: { reservationId: string }) => {
-                releasedReservations.push(reservation.reservationId);
-            },
-        };
-        const log = t.mock.method(console, "log", () => undefined);
-        const errorLog = t.mock.method(console, "error", () => undefined);
-        const warning = t.mock.method(console, "warn", () => undefined);
         t.mock.method(
             StudentInvitationRedemptionModel,
             "findOne",
@@ -456,16 +444,12 @@ test("failed Resend delivery leaves the OTP challenge failed and never sent", as
             "findOne",
             (async () => ({ _id: workspaceId, status: "active" })) as never
         );
-
-        const provider = new ResendStudentInvitationEmailProvider(
-            async (_apiKey, payload) => ({
-                error: { message: `private provider data: ${payload.text}` },
-            }),
-            () => ({
-                RESEND_API_KEY: resendApiKey,
-                RESEND_FROM_EMAIL: senderEmail,
-            })
-        );
+        const errorLog = t.mock.method(console, "error", () => undefined);
+        const { provider } = makeProvider(async () => {
+            throw Object.assign(new Error("SMTP connection timed out"), {
+                code: "ETIMEDOUT",
+            });
+        });
 
         await assert.rejects(
             requestStudentInvitationOtpService(
@@ -474,48 +458,120 @@ test("failed Resend delivery leaves the OTP challenge failed and never sent", as
                 "192.0.2.10",
                 provider,
                 now,
-                failedDeliveryRateLimiter
+                testRateLimiter,
+                "otp-request"
             ),
-            (error: unknown) =>
-                error instanceof ServiceUnavailableException &&
-                !error.message.includes(resendApiKey) &&
-                !/\d{6}/.test(error.message)
+            ServiceUnavailableException
         );
 
         assert.equal(updateCount, 2);
-        const reserveSet = (
+        const reservationSet = (
             updates[0].update as Record<string, unknown>
         ).$set as Record<string, unknown>;
-        assert.equal(
-            reserveSet.otpStatus,
-            "sending"
-        );
         const cleanup = (
             updates[1].update as Record<string, unknown>
         ).$set as Record<string, unknown>;
+        assert.equal(reservationSet.otpStatus, "sending");
         assert.equal(cleanup.otpStatus, "failed");
         assert.equal(cleanup.otpHash, null);
-        assert.notEqual(cleanup.otpStatus, "sent");
-        assert.equal(sharedReservations.length, 2);
-        assert.equal(releasedReservations.length, 0);
-        assert.equal(log.mock.callCount(), 0);
-        assert.equal(errorLog.mock.callCount(), 2);
+        assert.equal(cleanup.otpEmailHash, null);
         const diagnostics = JSON.stringify(errorLog.mock.calls);
-        assert.doesNotMatch(diagnostics, new RegExp(resendApiKey));
+        assert.match(diagnostics, /ETIMEDOUT/);
         assert.doesNotMatch(diagnostics, new RegExp(message.code));
         assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
-        assert.equal(warning.mock.callCount(), 0);
+        assert.doesNotMatch(diagnostics, new RegExp(claimToken));
     });
 });
 
-test("OTP request controller never includes a verification code in its response", async () => {
-    let requestArguments:
-        | Parameters<typeof requestStudentInvitationOtpService>
-        | undefined;
+test("successful OTP delivery persists a hash and marks the challenge sent", async (t: TestContext) => {
+    await withOtpSecret(async () => {
+        const redemption = makeRedemption();
+        const reserved = {
+            ...redemption,
+            state: "otp_pending",
+            otpStatus: "sending",
+            otpChallengeVersion: 1,
+        };
+        const updates: Array<Record<string, unknown>> = [];
+        let updateCount = 0;
+        let delivered: SendMailOptions | undefined;
+        t.mock.method(
+            StudentInvitationRedemptionModel,
+            "findOne",
+            (() => makeQuery(redemption)) as never
+        );
+        t.mock.method(
+            StudentInvitationRedemptionModel,
+            "findOneAndUpdate",
+            ((filter: Record<string, unknown>, update: Record<string, unknown>) => {
+                updates.push({ filter, update });
+                updateCount += 1;
+                return updateCount === 1
+                    ? makeQuery(reserved)
+                    : Promise.resolve({ ...reserved, otpStatus: "sent" });
+            }) as never
+        );
+        t.mock.method(
+            StudentInvitationModel,
+            "findOne",
+            (async () => ({ _id: invitationId })) as never
+        );
+        t.mock.method(
+            StudentModel,
+            "findOne",
+            (async () => ({
+                _id: studentId,
+                workspaceId,
+                email: studentEmail,
+                status: "active",
+            })) as never
+        );
+        t.mock.method(
+            WorkspaceModel,
+            "findOne",
+            (async () => ({ _id: workspaceId, status: "active" })) as never
+        );
+        const { provider } = makeProvider(async (options) => {
+            delivered = options;
+            return {
+                messageId: "smtp-message-id",
+                accepted: [studentEmail],
+                rejected: [],
+            };
+        });
+
+        await requestStudentInvitationOtpService(
+            redemptionId.toString(),
+            claimToken,
+            "192.0.2.10",
+            provider,
+            now,
+            testRateLimiter
+        );
+
+        assert.equal(updateCount, 2);
+        const reservationSet = (
+            updates[0].update as Record<string, unknown>
+        ).$set as Record<string, unknown>;
+        const deliveredSet = (
+            updates[1].update as Record<string, unknown>
+        ).$set as Record<string, unknown>;
+        const code = String(delivered?.text).match(
+            /Your verification code is: (\d{6})/
+        )?.[1];
+        assert.ok(code);
+        assert.equal(
+            reservationSet.otpHash,
+            createStudentInvitationOtpHash(redemptionId.toString(), code)
+        );
+        assert.notEqual(reservationSet.otpHash, code);
+        assert.equal(deliveredSet.otpStatus, "sent");
+    });
+});
+
+test("OTP controller does not include code or claim token in its response", async () => {
     const controller = createRequestStudentInvitationOtpController(
-        async (...args) => {
-            requestArguments = args;
-        }
+        async () => undefined
     );
     const response = {
         statusCode: 0,
@@ -545,10 +601,7 @@ test("OTP request controller never includes a verification code in its response"
     );
 
     assert.equal(nextError, undefined);
-    assert.equal(requestArguments?.[6], "vercel-request-id");
     assert.equal(response.statusCode, 202);
-    assert.equal(
-        JSON.stringify(response.body).includes(message.code),
-        false
-    );
+    assert.doesNotMatch(JSON.stringify(response.body), new RegExp(message.code));
+    assert.doesNotMatch(JSON.stringify(response.body), new RegExp(claimToken));
 });

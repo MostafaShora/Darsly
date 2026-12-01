@@ -4,9 +4,9 @@
 
 This module adds the backend redemption lifecycle for a Phase 8.2 invitation. A `StudentAccountLink` is activated only after the Student's stored email has been verified and an active Workspace owner or teacher has approved the request. Existing teacher registration, login, JWT, cookies, Passport, Workspace membership, and authorization behavior are unchanged.
 
-**Email delivery uses the official Resend Node.js SDK.** The provider implements the existing injectable `StudentInvitationEmailProvider` interface. It reads `RESEND_API_KEY` and `RESEND_FROM_EMAIL` only when a delivery is requested, so applications can start without mail configuration; OTP requests fail closed with HTTP 503 and a safe configuration message if either value is missing or invalid. Resend rejection, network, and timeout errors are mapped to a sanitized service-unavailable response. The OTP challenge is marked `failed`, not `sent`, after a delivery error.
+**Email delivery uses a single Nodemailer SMTP provider.** The provider implements the injectable `StudentInvitationEmailProvider` interface and lazily creates/caches its SMTP transport when a message is sent. Applications can start without SMTP configuration; OTP requests fail closed with HTTP 503 when configuration is invalid, and the OTP challenge is marked `failed`, not `sent`, after a delivery error. Invitation delivery keeps its existing API status behavior and does not change invitation state on mail failure.
 
-The SDK requires Node.js 20 or newer. The request has a 10-second abort timeout and no automatic retry. A successful response means Resend accepted the email; it does not guarantee inbox delivery. The sender is formatted as `Darsly <RESEND_FROM_EMAIL>`. The isolated English template includes only the access explanation, OTP, five-minute expiry, and do-not-share warning. There is no backend email localization convention, so template localization remains future work.
+SMTP connection, greeting, and socket operations use a 10-second timeout. A successful `sendMail` result must list the recipient as accepted; a rejected recipient is treated as a delivery failure. Diagnostics include SMTP error codes and sanitized responses without logging credentials, recipient addresses, OTPs, invitation links, or SMTP commands. The OTP message remains English and includes the access explanation, five-minute expiry, and do-not-share warning. There is no backend email localization convention, so template localization remains future work.
 
 ## Lifecycle and stored state
 
@@ -76,21 +76,26 @@ Teacher approval endpoints are mounted under `/workspaces/:workspaceId/student-i
 
 ## Tests and operational limitations
 
-`backend/test/phase8-3.test.ts`, `backend/test/phase8-4.test.ts`, and `backend/test/phase8-6.test.ts` use mocked Mongoose methods and a mocked Resend boundary; none connects to MongoDB or calls Resend. They cover one redemption per invitation, claim-token hashing, OTP reservation and expiry, one-time verification/replay protection, lockout, transaction-session use during activation, provider success and failure, hashed shared limiter keys, cross-redemption subject budgets, IP budgets, concurrent conditional reservations, TTL cleanup declarations, fail-closed storage errors, and failed-delivery challenge cleanup. No real Resend delivery was attempted.
+`backend/test/phase8-3.test.ts`, `backend/test/phase8-4.test.ts`, and `backend/test/phase8-6.test.ts` use mocked Mongoose methods and a mocked SMTP transport; none connects to MongoDB or sends email. They cover one redemption per invitation, claim-token hashing, OTP reservation and expiry, one-time verification/replay protection, lockout, transaction-session use during activation, SMTP configuration parsing, provider success and failure, safe diagnostic redaction, hashed shared limiter keys, cross-redemption subject budgets, IP budgets, concurrent conditional reservations, TTL cleanup declarations, fail-closed storage errors, and failed-delivery challenge cleanup. No real SMTP delivery was attempted.
 
-## Resend configuration and deployment
+## SMTP configuration and deployment
 
-1. Create a Resend account and API key in the [Resend API keys dashboard](https://resend.com/api-keys). Store the key as a deployment secret; do not commit it.
-2. Verify the sending domain in [Resend Domains](https://resend.com/domains) and configure the sender address on that verified domain.
-3. Configure these environment variables in the runtime secret manager (values below are placeholders):
+Configure these variables in the runtime secret manager. `backend/.env.example` contains placeholders only:
 
    ```text
-   RESEND_API_KEY=<your-resend-api-key>
-   RESEND_FROM_EMAIL=<sender@your-verified-domain>
+   SMTP_HOST=<provider-smtp-host>
+   SMTP_PORT=587
+   SMTP_SECURE=false
+   SMTP_USER=<provider-smtp-username>
+   SMTP_PASS=<provider-smtp-password>
+   SMTP_FROM_EMAIL=<sender-address-authorized-by-provider>
+   SMTP_FROM_NAME=Darsly
    ```
 
-4. Follow the [Resend Node.js SDK guide](https://resend.com/docs/send-with-nodejs). In a non-production environment, use a test invitation and designated mailbox, then confirm the accepted request and delivery event in Resend before enabling the flow for users.
+`SMTP_SECURE` accepts only `true` or `false`; `SMTP_PORT` must be an integer from 1 through 65535. `SMTP_FROM_NAME` defaults to `Darsly`. Use the host, port, TLS mode, username, password, and allowed sender address supplied by your SMTP provider; do not assume port/TLS combinations or put credentials in source control.
 
-The provider reads `RESEND_API_KEY` and `RESEND_FROM_EMAIL` from `process.env` when delivery is requested; it does not create a Resend client during application startup. `onboarding@resend.dev` passes the application's email-format check, but Resend's test-sender recipient restrictions are enforced remotely and can only be diagnosed after an API request. When Vercel environment variables are added or changed, redeploy the Production deployment so the serverless function receives the updated values. A preflight configuration 503 means the request was rejected before Resend; a Resend rejection is logged separately with sensitive values redacted.
+To test, set these values locally or in a non-production Vercel environment using a mailbox you control, restart/redeploy, then use an existing student invitation to send a message and complete an OTP request. Confirm the recipient receives both messages and that OTP verification succeeds; never paste credentials into source code or test fixtures. In Vercel, add the seven SMTP variables to the backend project's **Settings → Environment Variables** for the target environment, then create a new deployment for the settings to take effect. For Production, use the backend deployment and test with an authorized mailbox before enabling the flow for users. Production sending was not tested as part of this implementation.
 
-The repository does not currently contain `backend/.env.example`. The supported rate-limit names are the four `STUDENT_OTP_*` variables in the table above; the IP send limit is `STUDENT_OTP_SEND_LIMIT_IP`. The older `STUDENT_INVITATION_OTP_*_LIMIT_PER_HOUR` names are not read by this implementation. Production delivery and deployment configuration were not tested here.
+Troubleshooting: configuration logs identify which variable is missing/invalid using booleans and variable names only. Delivery logs contain the operation, error name/code, SMTP response code, a redacted response/message, and request ID when available. They never include SMTP_PASS, SMTP_USER, full recipient addresses, OTPs, or invitation URLs. OTP delivery failures remain HTTP 503 with the challenge marked failed; the invitation endpoint retains its existing error handling and does not mutate the invitation.
+
+The supported OTP rate-limit variables remain `STUDENT_OTP_SEND_LIMIT_EMAIL`, `STUDENT_OTP_SEND_LIMIT_IP`, `STUDENT_OTP_FAIL_LIMIT_EMAIL`, and `STUDENT_OTP_ATTEMPT_LIMIT_IP`; their defaults and behavior are unchanged.

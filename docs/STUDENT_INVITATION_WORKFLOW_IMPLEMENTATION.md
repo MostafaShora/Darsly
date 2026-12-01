@@ -8,7 +8,7 @@ The existing Phase 8 implementation remains the source of truth:
 - Backend services: invitation creation/revoke, redemption/OTP, provider delivery, approval/rejection.
 - Backend authorization: JWT/Workspace context plus `requireWorkspaceAccess()`.
 - Frontend: existing public student sign-up, Student Invitation Angular service, Students page, Dashboard layout.
-- Email: existing Resend provider with environment-driven API key and sender.
+- Email: shared Nodemailer SMTP provider with environment-driven transport and sender settings.
 
 The implementation did not replace authentication, Workspace isolation, or existing Student/Account models.
 
@@ -32,7 +32,7 @@ The gaps were:
 - No approval badge/count in teacher navigation.
 - No `secret` query parameter handling in the existing Student sign-up page.
 - Missing root `base href`, causing nested routes to resolve assets relative to `/sign-up/`.
-- No `.env.example` for invitation and Resend configuration.
+- No SMTP `.env.example` at that stage (added with the SMTP migration).
 
 ## 3. APIs
 
@@ -124,13 +124,20 @@ Only OTP-verified, Workspace-active, Student-active requests enter the approval 
 
 ## 7. Email configuration
 
-Create these runtime environment variables:
+Configure the backend SMTP transport with these runtime environment variables:
 
 ```text
-RESEND_API_KEY
-RESEND_FROM_EMAIL
+SMTP_HOST
+SMTP_PORT
+SMTP_SECURE
+SMTP_USER
+SMTP_PASS
+SMTP_FROM_EMAIL
+SMTP_FROM_NAME
 FRONTEND_ORIGIN
 ```
+
+`backend/.env.example` contains placeholders only. `SMTP_FROM_NAME` defaults to `Darsly`; all other SMTP values are required and validated before delivery.
 
 The backend also supports these optional OTP budget variables (defaults are applied when they are unset):
 
@@ -143,15 +150,15 @@ STUDENT_OTP_ATTEMPT_LIMIT_IP
 
 Email delivery:
 
-- Uses the existing Resend SDK.
+- Uses the single shared Nodemailer SMTP transport.
 - Fails closed with HTTP 503/409 when configuration or delivery is unavailable.
-- Uses a 10-second abort timeout.
+- Uses 10-second SMTP connection, greeting, and socket timeouts.
 - Does not return or log OTP or invitation secrets. Provider diagnostics redact recipient addresses and codes.
 - Does not create an invalid invitation as a side effect of delivery failure.
 
-`onboarding@resend.dev` is syntactically accepted by the application, while Resend may restrict test-sender delivery to verified recipients. Environment changes in Vercel require a new deployment to take effect. Never copy production secrets into source control.
+SMTP configuration and delivery diagnostics use the settings documented above; no provider credentials or recipient data are logged. Environment changes in Vercel require a new deployment to take effect. Never copy production secrets into source control.
 
-`DARSLY_APP_URL` is not read by this code path. Invitation registration links are supplied by the frontend, while `FRONTEND_ORIGIN` configures backend CORS.
+The SMTP migration updates `backend/src/services/student-invitation-email.service.ts`, both invitation/OTP service paths, the invitation controller's request-ID forwarding, backend dependencies, and `backend/test/phase8-4.test.ts`. The legacy invitation and OTP API contracts remain unchanged.
 
 ## 8. Files changed
 
@@ -208,10 +215,12 @@ Browser:
 
 The project owner must configure:
 
-1. `RESEND_API_KEY`.
-2. `RESEND_FROM_EMAIL` on a verified domain for production; the Resend test sender is limited by Resend's test-recipient policy.
+1. `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASS` from the chosen SMTP provider.
+2. `SMTP_FROM_EMAIL` authorized by that provider and optional `SMTP_FROM_NAME`.
 3. `FRONTEND_ORIGIN` for production registration links.
 4. MongoDB transaction support and deployed schema indexes.
 5. Any optional OTP limits different from the defaults documented above.
+
+Set all SMTP variables in the backend Vercel project's Production environment and redeploy after changing them. Test first with a designated mailbox and inspect the sanitized SMTP diagnostic if delivery fails. No real Production SMTP delivery was performed for this change.
 
 The existing backend `.env` was not modified.

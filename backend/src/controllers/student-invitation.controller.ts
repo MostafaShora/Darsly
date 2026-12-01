@@ -114,7 +114,9 @@ export const sendStudentInvitationEmailController = asyncHandler(
             context.workspace._id,
             invitationId,
             invitationSecret,
-            registrationUrl
+            registrationUrl,
+            undefined,
+            req.get("x-vercel-id")?.slice(0, 128)
         );
 
         res.status(202).json({
