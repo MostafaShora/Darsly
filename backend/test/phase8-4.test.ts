@@ -274,7 +274,10 @@ test("SMTP errors log safe diagnostics and expose only a generic delivery error"
             code: "EAUTH",
             responseCode: 535,
             response: `535 Authentication failed for ${smtpUser} ${smtpPassword}`,
-            command: "AUTH PLAIN",
+            command: [
+                "AUTH PLAIN",
+                Buffer.from(`${smtpUser}:${smtpPassword}`).toString("base64"),
+            ].join(" "),
         }
     );
     const { provider } = makeProvider(async () => {
@@ -292,8 +295,13 @@ test("SMTP errors log safe diagnostics and expose only a generic delivery error"
     assert.match(diagnostics, /"requestId":"request-123"/);
     assert.match(diagnostics, /"errorName":"Error"/);
     assert.match(diagnostics, /EAUTH/);
+    assert.match(diagnostics, /"errorCommand":"AUTH"/);
     assert.match(diagnostics, /535/);
     assert.doesNotMatch(diagnostics, new RegExp(smtpPassword));
+    assert.doesNotMatch(
+        diagnostics,
+        new RegExp(Buffer.from(`${smtpUser}:${smtpPassword}`).toString("base64"))
+    );
     assert.doesNotMatch(diagnostics, new RegExp(smtpUser));
     assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
     assert.doesNotMatch(diagnostics, new RegExp(message.code));

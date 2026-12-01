@@ -349,6 +349,11 @@ const logSmtpFailure = (
         getProperty(error, "responseCode"),
         sensitiveValues
     );
+    const rawCommand = getProperty(error, "command");
+    const commandMatch =
+        typeof rawCommand === "string"
+            ? rawCommand.trim().match(/^[A-Za-z]+/)
+            : undefined;
     const errorMessage = getSafeErrorMessage(error, sensitiveValues);
     const smtpResponse = getSafeErrorMessage(
         { message: getProperty(error, "response") },
@@ -362,6 +367,7 @@ const logSmtpFailure = (
         ...(requestId ? { requestId } : {}),
         ...(errorName ? { errorName } : {}),
         ...(code !== undefined ? { errorCode: code } : {}),
+        ...(commandMatch ? { errorCommand: commandMatch[0].toUpperCase() } : {}),
         ...(responseCode !== undefined ? { smtpResponseCode: responseCode } : {}),
         ...(errorMessage ? { errorMessage } : {}),
         ...(smtpResponse ? { smtpResponse } : {}),
