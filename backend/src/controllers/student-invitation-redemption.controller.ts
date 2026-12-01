@@ -39,6 +39,12 @@ export const createRequestStudentInvitationOtpController = (
         requestStudentInvitationOtpService
 ) =>
     asyncHandler(async (req: Request, res: Response): Promise<void> => {
+        const requestId = req.get("x-vercel-id")?.slice(0, 128);
+        console.info("Student invitation OTP request received", {
+            operation: "otp",
+            stage: "controller_started",
+            ...(requestId ? { requestId } : {}),
+        });
         const { redemptionId } =
             getValidatedPart<{ redemptionId: string }>(req, "params");
         const { claimToken } =
@@ -50,7 +56,7 @@ export const createRequestStudentInvitationOtpController = (
             undefined,
             undefined,
             undefined,
-            req.get("x-vercel-id")?.slice(0, 128)
+            requestId
         );
 
         res.status(202).json({

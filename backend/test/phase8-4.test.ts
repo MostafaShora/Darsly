@@ -216,7 +216,8 @@ test("SMTP configuration rejects invalid sender and sender name", async () => {
     );
 });
 
-test("SMTP provider sends invitation and OTP email through one cached transport", async () => {
+test("SMTP provider sends invitation and OTP email through one cached transport", async (t: TestContext) => {
+    const infoLog = t.mock.method(console, "info", () => undefined);
     const sentMessages: SendMailOptions[] = [];
     const smtp = makeProvider(async (options) => {
         sentMessages.push(options);
@@ -229,8 +230,8 @@ test("SMTP provider sends invitation and OTP email through one cached transport"
     const { provider } = smtp;
 
     assert.equal(provider.available, true);
-    await provider.sendOtpEmail(message);
-    await provider.sendInvitationEmail(invitationMessage);
+    await provider.sendOtpEmail(message, "otp-request");
+    await provider.sendInvitationEmail(invitationMessage, "invitation-request");
 
     assert.equal(smtp.transportCount, 1);
     assert.equal(sentMessages.length, 2);
@@ -247,6 +248,16 @@ test("SMTP provider sends invitation and OTP email through one cached transport"
     assert.match(String(sentMessages[1].html), /Student Name/);
     assert.match(String(sentMessages[1].html), /Example Workspace/);
     assert.match(String(sentMessages[1].text), new RegExp(invitationSecret));
+    const diagnostics = JSON.stringify(infoLog.mock.calls);
+    assert.match(diagnostics, /"operation":"otp"/);
+    assert.match(diagnostics, /"operation":"invitation"/);
+    assert.match(diagnostics, /"stage":"provider_started"/);
+    assert.match(diagnostics, /"stage":"provider_succeeded"/);
+    assert.match(diagnostics, /"requestId":"otp-request"/);
+    assert.match(diagnostics, /"requestId":"invitation-request"/);
+    assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
+    assert.doesNotMatch(diagnostics, new RegExp(message.code));
+    assert.doesNotMatch(diagnostics, new RegExp(invitationSecret));
 });
 
 test("SMTP provider treats a rejected recipient as delivery failure", async (t: TestContext) => {
@@ -268,6 +279,7 @@ test("SMTP provider treats a rejected recipient as delivery failure", async (t: 
 
 test("SMTP errors log safe diagnostics and expose only a generic delivery error", async (t: TestContext) => {
     const errorLog = t.mock.method(console, "error", () => undefined);
+    const infoLog = t.mock.method(console, "info", () => undefined);
     const smtpError = Object.assign(
         new Error(`Invalid login for ${smtpUser}, pass ${smtpPassword}, recipient ${studentEmail}, code ${message.code}`),
         {
@@ -295,7 +307,9 @@ test("SMTP errors log safe diagnostics and expose only a generic delivery error"
     assert.match(diagnostics, /"requestId":"request-123"/);
     assert.match(diagnostics, /"errorName":"Error"/);
     assert.match(diagnostics, /EAUTH/);
+    assert.match(diagnostics, /"failureType":"smtp_authentication_failure"/);
     assert.match(diagnostics, /"errorCommand":"AUTH"/);
+    assert.match(diagnostics, /"errorResponseCode":535/);
     assert.match(diagnostics, /535/);
     assert.doesNotMatch(diagnostics, new RegExp(smtpPassword));
     assert.doesNotMatch(
@@ -306,6 +320,12 @@ test("SMTP errors log safe diagnostics and expose only a generic delivery error"
     assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
     assert.doesNotMatch(diagnostics, new RegExp(message.code));
     assert.doesNotMatch(diagnostics, /AUTH PLAIN/);
+    const startDiagnostics = JSON.stringify(infoLog.mock.calls);
+    assert.match(startDiagnostics, /"operation":"otp"/);
+    assert.match(startDiagnostics, /"stage":"provider_started"/);
+    assert.match(startDiagnostics, /"requestId":"request-123"/);
+    assert.doesNotMatch(startDiagnostics, new RegExp(studentEmail));
+    assert.doesNotMatch(startDiagnostics, new RegExp(message.code));
 });
 
 test("SMTP invitation failure redacts invitation URL and does not change invitation state", async (t: TestContext) => {
@@ -370,6 +390,7 @@ test("SMTP invitation failure redacts invitation URL and does not change invitat
     assert.match(diagnostics, /"operation":"invitation"/);
     assert.match(diagnostics, /"requestId":"invitation-request"/);
     assert.match(diagnostics, /ECONNECTION/);
+    assert.match(diagnostics, /"failureType":"smtp_connection_failure"/);
     assert.match(diagnostics, /421/);
     assert.doesNotMatch(diagnostics, new RegExp(invitationSecret));
     assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
@@ -379,6 +400,7 @@ test("SMTP invitation failure redacts invitation URL and does not change invitat
 
 test("missing SMTP configuration is logged safely and prevents provider creation", async (t: TestContext) => {
     const errorLog = t.mock.method(console, "error", () => undefined);
+    const infoLog = t.mock.method(console, "info", () => undefined);
     let transportCreations = 0;
     const provider = new SmtpStudentInvitationEmailProvider(
         () => {
@@ -393,7 +415,10 @@ test("missing SMTP configuration is logged safely and prevents provider creation
             redemptionId.toString(),
             claimToken,
             "192.0.2.10",
-            provider
+            provider,
+            now,
+            testRateLimiter,
+            "missing-config-request"
         ),
         ServiceUnavailableException
     );
@@ -401,8 +426,62 @@ test("missing SMTP configuration is logged safely and prevents provider creation
     assert.equal(transportCreations, 0);
     const diagnostics = JSON.stringify(errorLog.mock.calls);
     assert.match(diagnostics, /SMTP email configuration unavailable/);
+    assert.match(diagnostics, /"stage":"configuration_missing_or_invalid"/);
+    assert.match(diagnostics, /"operation":"otp"/);
+    assert.match(diagnostics, /"requestId":"missing-config-request"/);
     assert.match(diagnostics, /"hostPresent":false/);
     assert.doesNotMatch(diagnostics, new RegExp(claimToken));
+    const startDiagnostics = JSON.stringify(infoLog.mock.calls);
+    assert.match(startDiagnostics, /"stage":"service_started"/);
+    assert.match(startDiagnostics, /"requestId":"missing-config-request"/);
+});
+
+test("OTP errors before the SMTP provider are diagnosed without exposing request secrets", async (t: TestContext) => {
+    const errorLog = t.mock.method(console, "error", () => undefined);
+    let sendMailCalls = 0;
+    const databaseError = Object.assign(
+        new Error(`Database error for ${claimToken} and ${studentEmail}`),
+        { name: "MongoServerError" }
+    );
+    const rejectedQuery = {
+        select: () => rejectedQuery,
+        then: (
+            resolve: (value: unknown) => unknown,
+            reject: (error: unknown) => unknown
+        ) => Promise.reject(databaseError).then(resolve, reject),
+    };
+    t.mock.method(
+        StudentInvitationRedemptionModel,
+        "findOne",
+        (() => rejectedQuery) as never
+    );
+    const { provider } = makeProvider(async () => {
+        sendMailCalls += 1;
+        return { accepted: [studentEmail], rejected: [] };
+    });
+
+    await assert.rejects(
+        requestStudentInvitationOtpService(
+            redemptionId.toString(),
+            claimToken,
+            "192.0.2.10",
+            provider,
+            now,
+            testRateLimiter,
+            "before-provider-request"
+        ),
+        databaseError
+    );
+
+    assert.equal(sendMailCalls, 0);
+    const diagnostics = JSON.stringify(errorLog.mock.calls);
+    assert.match(diagnostics, /before SMTP provider/);
+    assert.match(diagnostics, /"stage":"before_smtp_provider"/);
+    assert.match(diagnostics, /"operation":"otp"/);
+    assert.match(diagnostics, /"requestId":"before-provider-request"/);
+    assert.match(diagnostics, /"errorName":"MongoServerError"/);
+    assert.doesNotMatch(diagnostics, new RegExp(claimToken));
+    assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
 });
 
 test("OTP challenge is cleared and marked failed when SMTP delivery fails", async (t: TestContext) => {
@@ -453,6 +532,7 @@ test("OTP challenge is cleared and marked failed when SMTP delivery fails", asyn
             (async () => ({ _id: workspaceId, status: "active" })) as never
         );
         const errorLog = t.mock.method(console, "error", () => undefined);
+        const infoLog = t.mock.method(console, "info", () => undefined);
         const { provider } = makeProvider(async () => {
             throw Object.assign(new Error("SMTP connection timed out"), {
                 code: "ETIMEDOUT",
@@ -485,9 +565,17 @@ test("OTP challenge is cleared and marked failed when SMTP delivery fails", asyn
         assert.equal(cleanup.otpEmailHash, null);
         const diagnostics = JSON.stringify(errorLog.mock.calls);
         assert.match(diagnostics, /ETIMEDOUT/);
+        assert.match(diagnostics, /"failureType":"smtp_connection_failure"/);
+        assert.match(diagnostics, /"stage":"smtp_provider_failure"/);
+        assert.match(diagnostics, /"requestId":"otp-request"/);
         assert.doesNotMatch(diagnostics, new RegExp(message.code));
         assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
         assert.doesNotMatch(diagnostics, new RegExp(claimToken));
+        const startDiagnostics = JSON.stringify(infoLog.mock.calls);
+        assert.match(startDiagnostics, /"stage":"service_started"/);
+        assert.match(startDiagnostics, /"stage":"provider_started"/);
+        assert.doesNotMatch(startDiagnostics, new RegExp(message.code));
+        assert.doesNotMatch(startDiagnostics, new RegExp(studentEmail));
     });
 });
 
@@ -547,6 +635,7 @@ test("successful OTP delivery persists a hash and marks the challenge sent", asy
                 rejected: [],
             };
         });
+        const infoLog = t.mock.method(console, "info", () => undefined);
 
         await requestStudentInvitationOtpService(
             redemptionId.toString(),
@@ -554,7 +643,8 @@ test("successful OTP delivery persists a hash and marks the challenge sent", asy
             "192.0.2.10",
             provider,
             now,
-            testRateLimiter
+            testRateLimiter,
+            "otp-success-request"
         );
 
         assert.equal(updateCount, 2);
@@ -574,10 +664,20 @@ test("successful OTP delivery persists a hash and marks the challenge sent", asy
         );
         assert.notEqual(reservationSet.otpHash, code);
         assert.equal(deliveredSet.otpStatus, "sent");
+        const diagnostics = JSON.stringify(infoLog.mock.calls);
+        assert.match(diagnostics, /"stage":"service_started"/);
+        assert.match(diagnostics, /"stage":"provider_started"/);
+        assert.match(diagnostics, /"stage":"provider_succeeded"/);
+        assert.match(diagnostics, /"stage":"smtp_send_succeeded"/);
+        assert.match(diagnostics, /"stage":"otp_request_succeeded"/);
+        assert.match(diagnostics, /"requestId":"otp-success-request"/);
+        assert.doesNotMatch(diagnostics, new RegExp(studentEmail));
+        assert.doesNotMatch(diagnostics, new RegExp(code));
     });
 });
 
-test("OTP controller does not include code or claim token in its response", async () => {
+test("OTP controller forwards request ID and does not expose code or claim token", async (t: TestContext) => {
+    const infoLog = t.mock.method(console, "info", () => undefined);
     const controller = createRequestStudentInvitationOtpController(
         async () => undefined
     );
@@ -612,4 +712,9 @@ test("OTP controller does not include code or claim token in its response", asyn
     assert.equal(response.statusCode, 202);
     assert.doesNotMatch(JSON.stringify(response.body), new RegExp(message.code));
     assert.doesNotMatch(JSON.stringify(response.body), new RegExp(claimToken));
+    const diagnostics = JSON.stringify(infoLog.mock.calls);
+    assert.match(diagnostics, /"operation":"otp"/);
+    assert.match(diagnostics, /"stage":"controller_started"/);
+    assert.match(diagnostics, /"requestId":"vercel-request-id"/);
+    assert.doesNotMatch(diagnostics, new RegExp(claimToken));
 });

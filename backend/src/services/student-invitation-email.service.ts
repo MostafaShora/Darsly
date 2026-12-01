@@ -340,11 +340,29 @@ const logSmtpFailure = (
     sensitiveValues: string[],
     requestId?: string
 ): void => {
+    const rawCode = getProperty(error, "code");
     const errorName = asSafeLabel(
         error instanceof Error ? error.name : getProperty(error, "name"),
         sensitiveValues
     );
-    const code = asSafeLabel(getProperty(error, "code"), sensitiveValues);
+    const code = asSafeLabel(rawCode, sensitiveValues);
+    const failureType =
+        rawCode === "EAUTH"
+            ? "smtp_authentication_failure"
+            : typeof rawCode === "string" &&
+                [
+                    "ECONNECTION",
+                    "ETIMEDOUT",
+                    "ESOCKET",
+                    "EDNS",
+                    "ETLS",
+                    "ECONNREFUSED",
+                    "ECONNRESET",
+                    "EHOSTUNREACH",
+                    "ENOTFOUND",
+                ].includes(rawCode)
+              ? "smtp_connection_failure"
+              : "smtp_send_failure";
     const responseCode = asSafeLabel(
         getProperty(error, "responseCode"),
         sensitiveValues
@@ -364,11 +382,12 @@ const logSmtpFailure = (
         provider: "SMTP",
         operation,
         stage: "send",
+        failureType,
         ...(requestId ? { requestId } : {}),
         ...(errorName ? { errorName } : {}),
         ...(code !== undefined ? { errorCode: code } : {}),
         ...(commandMatch ? { errorCommand: commandMatch[0].toUpperCase() } : {}),
-        ...(responseCode !== undefined ? { smtpResponseCode: responseCode } : {}),
+        ...(responseCode !== undefined ? { errorResponseCode: responseCode } : {}),
         ...(errorMessage ? { errorMessage } : {}),
         ...(smtpResponse ? { smtpResponse } : {}),
     });
@@ -404,7 +423,7 @@ export const logSmtpConfigurationFailure = (
     console.error("SMTP email configuration unavailable", {
         provider: "SMTP",
         operation,
-        stage: "configuration",
+        stage: "configuration_missing_or_invalid",
         ...(requestId ? { requestId } : {}),
         ...(status ? { configuration: status } : { diagnosticAvailable: false }),
         ...(invalidVariables?.length ? { invalidVariables } : {}),
@@ -472,7 +491,21 @@ export class SmtpStudentInvitationEmailProvider
         sensitiveValues: string[],
         requestId?: string
     ): Promise<void> {
-        const configuration = getSmtpConfiguration(this.getEnvironment());
+        console.info("SMTP email delivery started", {
+            provider: "SMTP",
+            operation,
+            stage: "provider_started",
+            ...(requestId ? { requestId } : {}),
+        });
+
+        let configuration: SmtpConfiguration;
+        try {
+            configuration = getSmtpConfiguration(this.getEnvironment());
+        } catch (error) {
+            logSmtpConfigurationFailure(this, operation, requestId, error);
+            throw error;
+        }
+
         try {
             const result = await this.getTransport(configuration).sendMail({
                 from: {
@@ -511,6 +544,13 @@ export class SmtpStudentInvitationEmailProvider
                     { code: "EENVELOPE" }
                 );
             }
+
+            console.info("SMTP email delivery succeeded", {
+                provider: "SMTP",
+                operation,
+                stage: "provider_succeeded",
+                ...(requestId ? { requestId } : {}),
+            });
         } catch (error) {
             logSmtpFailure(
                 operation,

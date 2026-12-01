@@ -123,6 +123,34 @@ const isDuplicateKeyError = (error: unknown): boolean =>
 const invalidRedemption = (): ConflictException =>
     new ConflictException("Unable to continue this student invitation");
 
+const logOtpDiagnostic = (
+    level: "info" | "error",
+    message: string,
+    stage: string,
+    requestId?: string,
+    error?: unknown
+): void => {
+    const errorName =
+        error instanceof Error && /^[A-Za-z][A-Za-z0-9]*$/.test(error.name)
+            ? error.name
+            : error
+              ? "UnknownError"
+              : undefined;
+    const diagnostic = {
+        provider: "SMTP",
+        operation: "otp",
+        stage,
+        ...(requestId ? { requestId } : {}),
+        ...(errorName ? { errorName } : {}),
+    };
+
+    if (level === "error") {
+        console.error(message, diagnostic);
+    } else {
+        console.info(message, diagnostic);
+    }
+};
+
 const isUsableState = (
     state: StudentInvitationRedemptionDocument["state"]
 ): boolean =>
@@ -270,6 +298,13 @@ export const requestStudentInvitationOtpService = async (
     limiter: StudentInvitationRateLimiter = mongoStudentInvitationRateLimiter,
     requestId?: string
 ): Promise<void> => {
+    logOtpDiagnostic(
+        "info",
+        "Student invitation OTP attempt started",
+        "service_started",
+        requestId
+    );
+
     if (!provider.available) {
         logSmtpConfigurationFailure(
             provider,
@@ -282,118 +317,150 @@ export const requestStudentInvitationOtpService = async (
         );
     }
 
-    const ip = getClientIp(clientIp);
-    const rateLimitConfig = getRateLimitConfig();
-    const redemption = await getRedemptionByToken(
-        redemptionId,
-        claimToken,
-        ["claimed", "otp_pending"]
-    );
-    const { student } = await ensureActiveInvitationAndStudent(redemption, now);
-    const recipient = student.email?.trim().toLowerCase();
-    if (!recipient) {
-        throw new BadRequestException(
-            "Unable to continue. Ask your teacher to review the Student email on record."
+    const prepareOtp = async () => {
+        const ip = getClientIp(clientIp);
+        const rateLimitConfig = getRateLimitConfig();
+        const redemption = await getRedemptionByToken(
+            redemptionId,
+            claimToken,
+            ["claimed", "otp_pending"]
         );
-    }
+        const { student } = await ensureActiveInvitationAndStudent(
+            redemption,
+            now
+        );
+        const recipient = student.email?.trim().toLowerCase();
+        if (!recipient) {
+            throw new BadRequestException(
+                "Unable to continue. Ask your teacher to review the Student email on record."
+            );
+        }
 
-    const otp = createStudentInvitationOtp();
-    const otpHash = createStudentInvitationOtpHash(redemptionId, otp);
-    const otpEmailHash = createStudentInvitationEmailHash(recipient);
-    const expiresAt = new Date(now.getTime() + getStudentInvitationOtpLifetimeMs());
-    const oneHourAgo = new Date(now.getTime() - OTP_SEND_WINDOW_MS);
-    const cooldownBefore = new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS);
-    const sentTimes = { $ifNull: ["$otpSendTimes", []] };
-    const recentSentTimes = {
-        $filter: {
-            input: sentTimes,
-            as: "sentAt",
-            cond: { $gt: ["$$sentAt", oneHourAgo] },
-        },
-    };
-    const subjectKey = createStudentInvitationRateLimitKeyHash(
-        "subject-send",
-        `${student._id.toString()}:${recipient}`
-    );
-    const ipKey = createStudentInvitationRateLimitKeyHash("ip-send", ip);
-    const sharedReservations = await reserveSharedRateLimits(
-        limiter,
-        subjectKey,
-        ipKey,
-        rateLimitConfig.sendsPerStudentEmail,
-        rateLimitConfig.sendsPerIp,
-        rateLimitConfig.windowMs
-    );
-
-    let reserved: StudentInvitationRedemptionDocument | null;
-    try {
-        reserved = await StudentInvitationRedemptionModel.findOneAndUpdate(
-            {
-                _id: redemption._id,
-                claimTokenHash:
-                    createStudentInvitationClaimTokenHash(claimToken),
-                state: { $in: ["claimed", "otp_pending"] },
-                $expr: {
-                    $and: [
-                        {
-                            $lt: [
-                                { $size: recentSentTimes },
-                                OTP_SEND_LIMIT,
-                            ],
-                        },
-                        {
-                            $or: [
-                                { $eq: [{ $size: sentTimes }, 0] },
-                                {
-                                    $lte: [
-                                        { $arrayElemAt: [sentTimes, -1] },
-                                        cooldownBefore,
-                                    ],
-                                },
-                            ],
-                        },
-                    ],
-                },
+        const otp = createStudentInvitationOtp();
+        const otpHash = createStudentInvitationOtpHash(redemptionId, otp);
+        const otpEmailHash = createStudentInvitationEmailHash(recipient);
+        const expiresAt = new Date(
+            now.getTime() + getStudentInvitationOtpLifetimeMs()
+        );
+        const oneHourAgo = new Date(now.getTime() - OTP_SEND_WINDOW_MS);
+        const cooldownBefore = new Date(
+            now.getTime() - OTP_RESEND_COOLDOWN_MS
+        );
+        const sentTimes = { $ifNull: ["$otpSendTimes", []] };
+        const recentSentTimes = {
+            $filter: {
+                input: sentTimes,
+                as: "sentAt",
+                cond: { $gt: ["$$sentAt", oneHourAgo] },
             },
-            {
-                $set: {
-                    state: "otp_pending",
-                    otpStatus: "sending",
-                    otpHash,
-                    otpEmailHash,
-                    otpExpiresAt: expiresAt,
-                    otpAttempts: 0,
-                    otpVerifiedAt: null,
-                    verifiedEmailHash: null,
-                    updatedAt: now,
-                },
-                $inc: { otpChallengeVersion: 1 },
-                $push: {
-                    otpSendTimes: {
-                        $each: [now],
-                        $slice: -10,
+        };
+        const subjectKey = createStudentInvitationRateLimitKeyHash(
+            "subject-send",
+            `${student._id.toString()}:${recipient}`
+        );
+        const ipKey = createStudentInvitationRateLimitKeyHash("ip-send", ip);
+        const sharedReservations = await reserveSharedRateLimits(
+            limiter,
+            subjectKey,
+            ipKey,
+            rateLimitConfig.sendsPerStudentEmail,
+            rateLimitConfig.sendsPerIp,
+            rateLimitConfig.windowMs
+        );
+
+        let reserved: StudentInvitationRedemptionDocument | null;
+        try {
+            reserved = await StudentInvitationRedemptionModel.findOneAndUpdate(
+                {
+                    _id: redemption._id,
+                    claimTokenHash:
+                        createStudentInvitationClaimTokenHash(claimToken),
+                    state: { $in: ["claimed", "otp_pending"] },
+                    $expr: {
+                        $and: [
+                            {
+                                $lt: [
+                                    { $size: recentSentTimes },
+                                    OTP_SEND_LIMIT,
+                                ],
+                            },
+                            {
+                                $or: [
+                                    { $eq: [{ $size: sentTimes }, 0] },
+                                    {
+                                        $lte: [
+                                            { $arrayElemAt: [sentTimes, -1] },
+                                            cooldownBefore,
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
                     },
                 },
-            },
-            { returnDocument: "after" }
-        ).select("+otpHash +otpEmailHash +claimTokenHash");
+                {
+                    $set: {
+                        state: "otp_pending",
+                        otpStatus: "sending",
+                        otpHash,
+                        otpEmailHash,
+                        otpExpiresAt: expiresAt,
+                        otpAttempts: 0,
+                        otpVerifiedAt: null,
+                        verifiedEmailHash: null,
+                        updatedAt: now,
+                    },
+                    $inc: { otpChallengeVersion: 1 },
+                    $push: {
+                        otpSendTimes: {
+                            $each: [now],
+                            $slice: -10,
+                        },
+                    },
+                },
+                { returnDocument: "after" }
+            ).select("+otpHash +otpEmailHash +claimTokenHash");
+        } catch (error) {
+            await releaseSharedRateLimits(limiter, [
+                sharedReservations.subject,
+                sharedReservations.ip,
+            ]);
+            throw error;
+        }
+
+        if (!reserved) {
+            await releaseSharedRateLimits(limiter, [
+                sharedReservations.subject,
+                sharedReservations.ip,
+            ]);
+            throw invalidRedemption();
+        }
+
+        return {
+            recipient,
+            otp,
+            expiresAt,
+            reserved,
+            challengeVersion: reserved.otpChallengeVersion,
+        };
+    };
+
+    let preparedOtp: Awaited<ReturnType<typeof prepareOtp>>;
+    try {
+        preparedOtp = await prepareOtp();
     } catch (error) {
-        await releaseSharedRateLimits(limiter, [
-            sharedReservations.subject,
-            sharedReservations.ip,
-        ]);
+        logOtpDiagnostic(
+            "error",
+            "Student invitation OTP failed before SMTP provider",
+            "before_smtp_provider",
+            requestId,
+            error
+        );
         throw error;
     }
 
-    if (!reserved) {
-        await releaseSharedRateLimits(limiter, [
-            sharedReservations.subject,
-            sharedReservations.ip,
-        ]);
-        throw invalidRedemption();
-    }
-
-    const challengeVersion = reserved.otpChallengeVersion;
+    const { recipient, otp, expiresAt, reserved, challengeVersion } =
+        preparedOtp;
     try {
         await provider.sendOtpEmail(
             {
@@ -403,50 +470,84 @@ export const requestStudentInvitationOtpService = async (
             },
             requestId
         );
-    } catch (error) {
-        console.error("Student invitation OTP SMTP delivery failed", {
-            provider: "SMTP",
-            stage: "smtp_delivery",
-            redemptionId,
-            ...(requestId ? { requestId } : {}),
-            errorName:
-                error instanceof Error ? error.name : "UnknownError",
-        });
-        await StudentInvitationRedemptionModel.findOneAndUpdate(
-            {
-                _id: reserved._id,
-                otpChallengeVersion: challengeVersion,
-                otpStatus: "sending",
-            },
-            {
-                $set: {
-                    otpStatus: "failed",
-                    otpHash: null,
-                    otpEmailHash: null,
-                    updatedAt: new Date(),
-                },
-            },
-            { returnDocument: "after" }
+        logOtpDiagnostic(
+            "info",
+            "Student invitation OTP accepted by SMTP provider",
+            "smtp_send_succeeded",
+            requestId
         );
+    } catch (error) {
+        logOtpDiagnostic(
+            "error",
+            "Student invitation OTP SMTP provider failed",
+            "smtp_provider_failure",
+            requestId,
+            error
+        );
+        try {
+            await StudentInvitationRedemptionModel.findOneAndUpdate(
+                {
+                    _id: reserved._id,
+                    otpChallengeVersion: challengeVersion,
+                    otpStatus: "sending",
+                },
+                {
+                    $set: {
+                        otpStatus: "failed",
+                        otpHash: null,
+                        otpEmailHash: null,
+                        updatedAt: new Date(),
+                    },
+                },
+                { returnDocument: "after" }
+            );
+        } catch (cleanupError) {
+            logOtpDiagnostic(
+                "error",
+                "Student invitation OTP failure cleanup failed",
+                "otp_failure_cleanup",
+                requestId,
+                cleanupError
+            );
+            throw cleanupError;
+        }
         const unavailable = new ServiceUnavailableException(
             "Student verification email could not be delivered"
         );
         throw unavailable;
     }
 
-    const delivered = await StudentInvitationRedemptionModel.findOneAndUpdate(
-        {
-            _id: reserved._id,
-            otpChallengeVersion: challengeVersion,
-            otpStatus: "sending",
-        },
-        { $set: { otpStatus: "sent", updatedAt: new Date() } },
-        { returnDocument: "after" }
-    );
+    try {
+        const delivered = await StudentInvitationRedemptionModel.findOneAndUpdate(
+            {
+                _id: reserved._id,
+                otpChallengeVersion: challengeVersion,
+                otpStatus: "sending",
+            },
+            { $set: { otpStatus: "sent", updatedAt: new Date() } },
+            { returnDocument: "after" }
+        );
 
-    if (!delivered) {
-        throw invalidRedemption();
+        if (!delivered) {
+            throw invalidRedemption();
+        }
+    } catch (error) {
+        logOtpDiagnostic(
+            "error",
+            "Student invitation OTP failed after SMTP provider",
+            "after_smtp_provider",
+            requestId,
+            error
+        );
+        throw error;
     }
+
+    logOtpDiagnostic(
+        "info",
+        "Student invitation OTP challenge marked sent",
+        "otp_request_succeeded",
+        requestId
+    );
 };
 
 export const verifyStudentInvitationOtpService = async (
